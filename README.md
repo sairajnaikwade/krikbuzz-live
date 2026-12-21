@@ -1,1 +1,85 @@
-# krikbuzz-live
+# Krikbuzz Live
+
+A mobile-first T10 match centre for the India AI Open Full Stack Developer Build track. Mumbai bat first and Chennai chase. The players and match are simulated. A delivery arrives every 2.5 seconds, including when nobody is watching.
+
+[Deployment and verification](DEPLOY.md) · [Architecture](ARCHITECTURE.md) · [Walkthrough practice](WALKTHROUGH.md)
+
+## Run locally
+
+Use Python 3.12 and one Uvicorn worker. From Windows PowerShell in the repository root run
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn server:app --host 127.0.0.1 --port 8000
+```
+
+On Linux or macOS run
+
+```sh
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn server:app
+```
+
+Open http://127.0.0.1:8000. The app creates match.sqlite on first start. For AI and admin access, set environment variables before starting. [.env.example](.env.example) lists them. The app reads the environment directly and does not auto-load .env. A local option is to install python-dotenv, copy .env.example to .env, fill it privately and append `--env-file .env` to the Uvicorn command.
+
+## Test logins
+
+- Guests can view the stream, scorecard and leaderboard and ask questions without an account.
+- Fan test login is self-service. Use Sign in → Create account with a unique address such as fan-12345@example.test, display name and a fresh 8–128 character password. Sign out and sign in again. No email verification or predefined shared password. Use a different address for each evaluator.
+- Admin login uses ADMIN_EMAIL and ADMIN_PASSWORD set privately on the host. Choose an unused email and a long, unique password. Public signups always create fans, even if a role is supplied. The contract test provisions an isolated admin and verifies 401, 403 and success. Never publish admin credentials.
+
+## Feature status
+
+| Area | Implementation |
+| --- | --- |
+| M1 | Salted scrypt passwords, opaque bearer sessions with seven-day expiry, logout and server-side roles |
+| M2 | Append-only sequence, legal ball count, extras, strike, wickets, chase and scorecard |
+| M3 | Ordered WebSocket replay, bounded client queues, reconnect backoff and HTTP history |
+| M4 | One upcoming over, server lock, 10/3/0 points and live cumulative top 100 |
+| M5 | Match chat, five attempts per rolling ten seconds per user, abuse rules plus optional model |
+| M6 | Model-generated commentary templates, constrained question classification, database facts and refusals. Requires working provider for AI credit |
+| M7 | Responsive views, semantic controls, keyboard focus, connection states and status regions |
+| G2 | Three highlights after each innings. Model selects a third fact when available |
+| Bonus | Service worker and saved scorecard after an online visit. Voice input where browser speech recognition and microphone access work |
+| Outside this build | Multi-instance Redis fan-out (G1), background wicket push, multiple simultaneous matches |
+
+## Contract
+
+Only demo exists. GET /api/health returns `{"status":"ok"}` while the simulator is healthy. POST /api/auth/signup takes email, password and name. POST /api/auth/login takes email and password. Both return token and user. Use `Authorization: Bearer <token>` for protected calls. GET /api/matches returns a matches array inside an object. Use its first item's nextPrediction to obtain the current one-based innings and over.
+
+| Under /api/matches/demo | Method | Details |
+| --- | --- | --- |
+| /balls?since=42 | GET | Object with balls strictly after 42, ascending |
+| /snapshot | GET | Current innings, recent chat, summary, leaderboard and configuration flag |
+| /predictions | POST | Signed in. Example `{"innings":1,"over":2,"bucket":"6-10"}`. Buckets 0-5, 6-10, 11+. Locked or duplicate returns 409 |
+| /predictions | GET | Signed-in user's last five picks |
+| /leaderboard | GET | Public standings under leaderboard |
+| /chat | POST | Signed in. Body with text. Blocked 422, limited 429, moderation outage 503 |
+| /ask | POST | Body with question. Returns answer and source seq |
+| /simulate | POST | Admin only. Add a delivery immediately |
+
+Connect to `/ws?matchId=demo&since=42`. Only type ball advances the cursor. Commentary edits refer to the same seq. Other messages include chat, leaderboard and summary. For a fresh screen start at the snapshot's last sequence. A zero cursor requests the entire history, which grows continuously.
+
+## Tests
+
+Run with the virtual environment's Python. On Windows replace python with .\.venv\Scripts\python.exe if the environment is inactive.
+
+```sh
+python -m unittest -v
+python -m pip install playwright
+python -m playwright install chromium
+python ui_test.py
+# With the server running on port 8000
+python load_test.py
+```
+
+Unit and contract tests use a disposable database and mock provider responses. The browser test starts its own local server on 8031. The load test opens 50 real WebSockets, checks three common live balls per fan, then reconnects after a gap. Synchronize clocks for remote latency checks. Public deployment performance must be measured separately.
+
+## AI usage log
+
+21 December 2026 · OpenAI Codex assisted with implementation of the simulator, API, interface, constrained AI adapter, testing, debugging and documentation. Browser testing identified a GET request body bug during prediction refresh. Contract tests exposed a connection lifecycle issue and an incorrect expectation about strike rotation. These were corrected and retested. Production model calls require operator credentials. Update this log with subsequent tools, review and changes.
+
+Runtime AI uses an OpenAI-compatible chat completions API. Only outcome context, question text, chat text or generated cricket facts are sent as needed. Never enter secrets or private information into chat or questions. The browser's speech service may process microphone audio. With no credentials, the app uses local commentary, question patterns, a word filter and deterministic highlights. This fallback does not demonstrate live LLM operation.

@@ -1,0 +1,47 @@
+# Architecture
+
+```mermaid
+flowchart TD
+  C[Mobile browser] -->|HTTP| A[FastAPI routes]
+  C -->|last seq| H[WebSocket hub]
+  T[2.5 second timer] --> E[Cricket engine]
+  A -->|admin only| E
+  E --> D[(SQLite WAL)]
+  A <--> D
+  D -->|committed events and replay| H
+  H -->|ordered queue per socket| C
+  E -->|background task| L[AI adapter]
+  A -->|ask and moderate| L
+  L -->|validated commentary| D
+  L <--> M[Model provider]
+```
+
+## Data model
+
+One logical match, demo. Users have unique normalized emails, salted password hashes and roles. Sessions store a token digest, user ID and expiry. Balls use a monotonic integer primary key, an innings index, public event JSON and private post-delivery state. Saving the pair of batters, target, legal count and over subtotal lets a restart continue without replaying months of history. Chat rows have an ID, author, text and timestamp. Picks are keyed by (user, innings, over). A null score means pending. Highlights store three strings per completed innings.
+
+## Delivery and replay
+
+One process owns the simulator and writes. No coroutine yields between reading the prior state, committing the ball and points, and enqueueing fan events. Auth hashing runs in bounded background threads. A slow reader gets a bounded backlog of 512 messages and a 1013 close on overflow.
+
+For example, a phone saw 91 and the server has 96. The socket records 96 and registers its live queue without an intervening await. Its sender reads 92 through 96 from SQLite in order. If 97 arrives during those sends it waits in the queue. The same writer then drains live events. The client ignores repeated seq and reconnects on a gap. Chat and standings refresh separately. A commentary edit never advances the ball cursor. This provides ordered catch-up with client deduplication. On a full page load the app requests a current-innings snapshot.
+
+## Cricket and predictions
+
+Each six legal balls advances the over. A wide or simplified no-ball adds one extra and no legal ball. Runs off the bat exclude extras. Odd batting runs swap strike and a completed over swaps it again. Run rate is runs × 6 / legal balls, displayed as zero before the first legal ball. Only simple dismissals are simulated. Free hits, byes and run-outs are outside the simulator.
+
+Odd innings start a new game. Even innings chase the previous total plus one. The innings counter stays unique across loops. The display maps it to first or second innings. The first delivery, even an extra, locks the current over. During over 10, picks target over 1 of the next innings. An early finish voids unplayed overs and settles a started partial over. Points use distance between bucket indices. Leaderboard totals accumulate across loops. Only the server computes scores.
+
+## AI boundaries
+
+The ball commits with a factual local line. An asynchronous task asks for a template containing EVENT and one or more of DUEL, SCORE and OVER. Whitelisted words and slot names prevent the model introducing player names and numeric totals. Valid wording is cached for one hour by outcome, ball position and innings-end flag. Code inserts only that ball's values, saves the line and sends a commentary edit. Invalid responses leave the original line. A template may still be awkward. A model request never holds up the simulator.
+
+Ask snapshots one innings before calling the model. The model can select an intent, including unknown. The application generates every answer from stored batting runs and delivery facts. A model can misclassify a question, but its prose and numbers never enter an answer. Explicit abuse is rejected locally. The configured moderator must return allow before anything else is published. An outage returns 503 for unchecked messages. Without configuration the weaker local filter runs alone.
+
+## Capacity and failure modes
+
+At 100,000 fans a single worker's socket memory, network egress and JSON encoding are likely bottlenecks. At 500 bytes per ball the raw payload alone is about 50 MB per broadcast before TLS and commentary. A second worker today would create two timers and split the fan queues and rate limits.
+
+To scale, use a fenced single producer, partitioned PostgreSQL events and a transactional outbox, Redis pub/sub for live distribution, shared limits, and multiple stateless socket hubs. Subscribe before reading the replay watermark and discard duplicate seq. Recover pub/sub gaps from durable storage. Serialize each ball once per hub, isolate slow sockets, batch leaderboard writes and load-test reconnection storms. These are proposed changes.
+
+SQLite on a local disk keeps the demo simple. Synchronous writes can stall the event loop under disk pressure. At 2.5 seconds per ball there are 34,560 rows per day. Monitor disk growth, provider quota and simulator health, keep backups, and avoid repeatedly loading from seq 0. The in-memory limits reset on restart. Session storage is accessible to same-origin scripts, so user-provided strings render as text and no remote scripts are loaded.

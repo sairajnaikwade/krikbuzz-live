@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER REFERENCE
 CREATE TABLE IF NOT EXISTS balls(seq INTEGER PRIMARY KEY,innings INTEGER,event TEXT,state TEXT);
 CREATE INDEX IF NOT EXISTS by_innings ON balls(innings,seq);
 CREATE TABLE IF NOT EXISTS picks(uid INTEGER REFERENCES users,innings INTEGER,over INTEGER,bucket TEXT,points INTEGER,PRIMARY KEY(uid,innings,over));
+CREATE INDEX IF NOT EXISTS by_over ON picks(innings,over);
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,text TEXT,ts REAL);
 CREATE TABLE IF NOT EXISTS highlights(innings INTEGER PRIMARY KEY,lines TEXT);
 """)
@@ -143,6 +144,12 @@ def tick():
                         b["over"],
                     ),
                 )
+        if b["ended"]:
+            # A successful chase or all-out can cancel a future over.
+            db.execute(
+                "DELETE FROM picks WHERE innings=? AND over>? AND points IS NULL",
+                (b["innings"], b["over"]),
+            )
     broadcast(b)
     if b["overEnded"]:
         broadcast(dict(type="leaderboard", leaderboard=leaders()))
@@ -300,6 +307,9 @@ async def logout(auth=Depends(bearer), u=Depends(user)):
 
 @app.get("/api/health")
 async def health():
+    last = one("SELECT event FROM balls ORDER BY seq DESC LIMIT 1")
+    if not last or time.time() * 1000 - json.loads(last[0])["ts"] > 12000:
+        raise HTTPException(503, "Simulator stalled")
     return {"status": "ok"}
 
 
