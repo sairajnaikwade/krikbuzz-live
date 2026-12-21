@@ -1,59 +1,149 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Krikbuzz Live · Match centre</title>
-<meta name="theme-color" content="#102c27">
-<link rel="icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
-</head>
-<body>
-<header><div class="wrap"><img src="/icon.svg" width="36" alt=""><strong>Krikbuzz<span> Live</span></strong>
-<button id="account">Sign in</button></div></header>
-<main class="wrap">
-<div class="row intro"><h1>Match centre</h1><span id="status" role="status">Connecting…</span></div>
-<section class="hero">
-<div class="eyebrow">Mumbai &nbsp; vs &nbsp; Chennai &nbsp; / &nbsp; T10 Demo</div>
-<h2 id="team">Loading match…</h2>
-<div class="score"><b id="score">–/–</b><span id="overs"></span></div>
-<div id="situation" aria-live="polite"></div>
-<div class="over"><strong>This over</strong><div id="recent"></div><span id="sum"></span></div>
-</section>
-<div class="layout">
-<div>
-<section class="panel predict">
-<div class="row"><h2>Predict the next over</h2><b id="next"></b></div>
-<p>Pick total runs before the first ball. Exact +10 · Adjacent +3</p>
-<div id="choices"><button>0-5</button><button>6-10</button><button>11+</button></div>
-<div id="result" role="status"></div>
-</section>
-<section class="panel tabs">
-<nav aria-label="Match views"><button aria-pressed="true">Live feed</button><button aria-pressed="false">Scorecard</button><button aria-pressed="false">Leaderboard</button></nav>
-<div id="feed"></div><div id="card" hidden></div><div id="ranks" hidden></div>
-</section>
-</div>
-<aside>
-<section class="panel ask"><h2>✦ &nbsp;Ask the match</h2>
-<p id="mode">Answers from this innings</p>
-<div id="suggest"><button>Top scorer?</button><button>How many sixes?</button></div>
-<form id="question"><input aria-label="Ask the match" placeholder="Ask about this innings…" maxlength="200" required><button type="button" id="voice" aria-label="Ask by voice" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button aria-label="Ask">↑</button></form>
-<div id="answer" role="status"></div></section>
-<section class="panel"><h2>Fan chat</h2>
-<div id="messages" role="log"></div>
-<form id="chat"><input aria-label="Chat message" placeholder="Cheer for your team…" maxlength="280" required><button aria-label="Send message">↑</button></form>
-<div id="notice" role="status"></div></section>
-<section id="highlights" class="panel" hidden><h2>Innings wrap</h2><div></div></section>
-</aside>
-</div>
-</main>
-<dialog aria-labelledby="title"><button id="close" aria-label="Close">×</button>
-<h2 id="title">Sign in</h2>
-<form id="auth">
-<label hidden>Display name<input name="name" autocomplete="nickname" maxlength="36"></label>
-<label>Email<input type="email" name="email" autocomplete="email" required></label>
-<label>Password<input type="password" name="password" minlength="8" maxlength="128" placeholder="8+ characters" required autocomplete="current-password"></label>
-<div role="alert" id="err"></div>
-<button id="submit">Sign in</button></form>
-<button id="switch">New here? Create account</button>
-</dialog>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Krikbuzz Live · Match centre</title>
+    <meta name="theme-color" content="#102c27" />
+    <link rel="icon" href="/icon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <img src="/icon.svg" width="36" alt="" /><strong
+          >Krikbuzz<span> Live</span></strong
+        >
+        <button id="account">Sign in</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="row intro">
+        <h1>Match centre</h1>
+        <span id="status" role="status">Connecting…</span>
+      </div>
+      <section class="hero">
+        <div class="eyebrow">
+          Mumbai &nbsp; vs &nbsp; Chennai &nbsp; / &nbsp; T10 Demo
+        </div>
+        <h2 id="team">Loading match…</h2>
+        <div class="score"><b id="score">–/–</b><span id="overs"></span></div>
+        <div id="situation" aria-live="polite"></div>
+        <div class="over">
+          <strong>This over</strong>
+          <div id="recent"></div>
+          <span id="sum"></span>
+        </div>
+      </section>
+      <div class="layout">
+        <div>
+          <section class="panel predict">
+            <div class="row">
+              <h2>Predict the next over</h2>
+              <b id="next"></b>
+            </div>
+            <p>
+              Pick total runs before the first ball. Exact +10 · Adjacent +3
+            </p>
+            <div id="choices">
+              <button>0-5</button><button>6-10</button><button>11+</button>
+            </div>
+            <div id="result" role="status"></div>
+          </section>
+          <section class="panel tabs">
+            <nav aria-label="Match views">
+              <button aria-pressed="true">Live feed</button
+              ><button aria-pressed="false">Scorecard</button
+              ><button aria-pressed="false">Leaderboard</button>
+            </nav>
+            <div id="feed"></div>
+            <div id="card" hidden></div>
+            <div id="ranks" hidden></div>
+          </section>
+        </div>
+        <aside>
+          <section class="panel ask">
+            <h2>✦ &nbsp;Ask the match</h2>
+            <p id="mode">Answers from this innings</p>
+            <div id="suggest">
+              <button>Top scorer?</button><button>How many sixes?</button>
+            </div>
+            <form id="question">
+              <input
+                aria-label="Ask the match"
+                placeholder="Ask about this innings…"
+                maxlength="200"
+                required
+              /><button
+                type="button"
+                id="voice"
+                aria-label="Ask by voice"
+                hidden
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <rect x="9" y="2" width="6" height="13" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
+                </svg></button
+              ><button aria-label="Ask">↑</button>
+            </form>
+            <div id="answer" role="status"></div>
+          </section>
+          <section class="panel">
+            <h2>Fan chat</h2>
+            <div id="messages" role="log"></div>
+            <form id="chat">
+              <input
+                aria-label="Chat message"
+                placeholder="Cheer for your team…"
+                maxlength="280"
+                required
+              /><button aria-label="Send message">↑</button>
+            </form>
+            <div id="notice" role="status"></div>
+          </section>
+          <section id="highlights" class="panel" hidden>
+            <h2>Innings wrap</h2>
+            <div></div>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <dialog aria-labelledby="title">
+      <button id="close" aria-label="Close">×</button>
+      <h2 id="title">Sign in</h2>
+      <form id="auth">
+        <label hidden
+          >Display name<input
+            name="name"
+            autocomplete="nickname"
+            maxlength="36"
+        /></label>
+        <label
+          >Email<input type="email" name="email" autocomplete="email" required
+        /></label>
+        <label
+          >Password<input
+            type="password"
+            name="password"
+            minlength="8"
+            maxlength="128"
+            placeholder="8+ characters"
+            required
+            autocomplete="current-password"
+        /></label>
+        <div role="alert" id="err"></div>
+        <button id="submit">Sign in</button>
+      </form>
+      <button id="switch">New here? Create account</button>
+    </dialog>
+  </body>
+</html>
