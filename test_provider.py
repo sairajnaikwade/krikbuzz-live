@@ -12,6 +12,9 @@ import cricket
 
 class Provider(TestCase):
     def setUp(self):
+        patcher = patch.object(ai, "blocked_until", 0.0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         for name in ("requests", "background_requests"):
             patcher = patch.object(ai, name, deque())
             patcher.start()
@@ -78,6 +81,33 @@ class Provider(TestCase):
             self.assertEqual(
                 asyncio.run(ai.moderate_details("Good shot")), (None, "unavailable")
             )
+
+    def test_provider_410_pauses_until_cooldown_expires(self):
+        calls = []
+
+        def handler(req):
+            calls.append(req)
+            return httpx.Response(410)
+
+        transport = httpx.MockTransport(handler)
+        client = httpx.AsyncClient
+
+        async def exercise():
+            self.assertIsNone(await ai.generate("task", {}, background=True))
+            self.assertIsNone(await ai.generate("task", {}))
+            self.assertEqual(len(calls), 1)
+            with patch.object(ai.time, "monotonic", return_value=ai.blocked_until + 1):
+                self.assertIsNone(await ai.generate("task", {}))
+            self.assertEqual(len(calls), 2)
+
+        with patch.object(ai, "KEY", "mock"), patch.object(
+            ai, "MODEL", "mock"
+        ), patch.object(
+            httpx,
+            "AsyncClient",
+            side_effect=lambda **kw: client(transport=transport, **kw),
+        ):
+            asyncio.run(exercise())
 
     def test_model_responses(self):
         emitted = []

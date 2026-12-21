@@ -16,6 +16,7 @@ URL = os.getenv("AI_URL", "https://api.openai.com/v1/chat/completions")
 MAX_RPM = max(2, int(os.getenv("AI_MAX_RPM", "30")))
 requests = deque()
 background_requests = deque()
+blocked_until = 0.0
 
 
 def reserve_request(background):
@@ -33,9 +34,10 @@ def reserve_request(background):
     return True
 
 
-def payload(instructions, data):
+def payload(instructions, data, model=None):
+    model = model or MODEL
     body = {
-        "model": MODEL,
+        "model": model,
         "max_tokens": 128,
         "temperature": 0.1,
         "messages": [
@@ -43,7 +45,7 @@ def payload(instructions, data):
             {"role": "user", "content": json.dumps(data)},
         ],
     }
-    if urlsplit(URL).hostname == "integrate.api.nvidia.com" and MODEL.startswith(
+    if urlsplit(URL).hostname == "integrate.api.nvidia.com" and model.startswith(
         "nvidia/nemotron-"
     ):
         # The three app tasks need concise outputs, not long reasoning traces.
@@ -52,7 +54,13 @@ def payload(instructions, data):
 
 
 async def generate(instructions, data, *, background=False):
-    if not KEY or not MODEL or not reserve_request(background):
+    global blocked_until
+    if (
+        not KEY
+        or not MODEL
+        or time.monotonic() < blocked_until
+        or not reserve_request(background)
+    ):
         return None
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=8) as client:
@@ -65,7 +73,16 @@ async def generate(instructions, data, *, background=False):
             label = r.json()["choices"][0]["message"]["content"].strip()
             return label
     except httpx.HTTPStatusError as err:
-        logging.warning("AI request failed: HTTP %s", err.response.status_code)
+        status = err.response.status_code
+        # Avoid calling retired endpoints or repeatedly sending invalid credentials.
+        # Transient overload/rate-limit errors receive a shorter pause.
+        delay = (
+            300
+            if status in (401, 403, 410)
+            else 30 if status == 429 else 15 if status >= 500 else 0
+        )
+        blocked_until = max(blocked_until, time.monotonic() + delay)
+        logging.warning("AI request failed: HTTP %s (retry pause: %ss)", status, delay)
         return None
     except (
         httpx.HTTPError,
