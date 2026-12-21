@@ -641,11 +641,26 @@ if (Speech) {
     const mic = new Speech();
     mic.lang = "en-IN";
     mic.onresult = (e) => ask(e.results[0][0].transcript);
-    mic.onerror = () =>
-      text("answer", "Voice unavailable. Type your question instead.");
-    mic.onnomatch = mic.onerror;
-    mic.start();
+    const errors = {
+      "not-allowed": "Allow microphone access in site settings and Windows, then retry.",
+      "service-not-allowed": "Browser blocked speech recognition. Try another browser profile or type.",
+      "audio-capture": "Cannot access your mic. Check the input device in Windows Sound settings.",
+      "network": "Speech service unreachable. Check your connection or use Win + H in the question box on Windows.",
+      "no-speech": "No speech detected. Try again after Listening appears.",
+      "language-not-supported": "English (India) unavailable. Try typing your question.",
+      "aborted": "Listening stopped. Tap the mic to retry.",
+    };
+    mic.onerror = (e) => text("answer", errors[e.error] || "Voice failed (" + e.error + "). Try typing.");
+    mic.onnomatch = () => text("answer", "Could not understand that. Please repeat your question.");
+    mic.onend = () => { $("voice").disabled = false; };
+    $("voice").disabled = true;
     text("answer", "Listening…");
+    try {
+      mic.start();
+    } catch (error) {
+      $("voice").disabled = false;
+      text("answer", "Microphone could not start (" + error.name + "). Try typing.");
+    }
   };
 }
 
