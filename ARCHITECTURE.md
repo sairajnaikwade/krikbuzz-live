@@ -45,3 +45,8 @@ At 100,000 fans a single worker's socket memory, network egress and JSON encodin
 To scale, use a fenced single producer, partitioned PostgreSQL events and a transactional outbox, Redis pub/sub for live distribution, shared limits, and multiple stateless socket hubs. Subscribe before reading the replay watermark and discard duplicate seq. Recover pub/sub gaps from durable storage. Serialize each ball once per hub, isolate slow sockets, batch leaderboard writes and load-test reconnection storms. These are proposed changes.
 
 SQLite on a local disk keeps the demo simple. Synchronous writes can stall the event loop under disk pressure. At 2.5 seconds per ball there are 34,560 rows per day. Monitor disk growth, provider quota and simulator health, keep backups, and avoid repeatedly loading from seq 0. The in-memory limits reset on restart. Session storage is accessible to same-origin scripts, so user-provided strings render as text and no remote scripts are loaded.
+
+
+## Wicket Web Push
+
+Subscription endpoints accept only HTTPS URLs for recognized browser push services and validate the encryption keys. The subscription data stays in SQLite and is excluded from match APIs and WebSocket broadcasts. A bounded queue receives wicket events after the ball is committed. One background worker sends encrypted VAPID-authenticated messages in batches of eight via the browser push service; invalid or expired endpoints are removed, and old events are skipped after 45 seconds. The service worker displays the notification and focuses or opens the match on click. Delivery is best effort and depends on permission, the browser and OS, an available push service, and stable hosting secrets.

@@ -27,3 +27,7 @@ services:
         sync: false
       - key: AI_KEY
         sync: false
+      - key: PUSH_PRIVATE_KEY
+        sync: false
+      - key: PUSH_SUBJECT
+        sync: false

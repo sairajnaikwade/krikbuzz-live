@@ -43,8 +43,8 @@ Open http://127.0.0.1:8000. The app creates match.sqlite on first start. For AI 
 | M6 | Model-generated commentary templates, constrained question classification, database facts and refusals. Requires working provider for AI credit |
 | M7 | Responsive views, semantic controls, keyboard focus, connection states and status regions |
 | G2 | Three highlights after each innings. Model selects a third fact when available |
-| Bonus | Service worker and saved scorecard after an online visit. Voice input where browser speech recognition and microphone access work |
-| Outside this build | Multi-instance Redis fan-out (G1), background wicket push, multiple simultaneous matches |
+| Bonus | Service worker and saved scorecard after an online visit. Voice input where browser speech recognition and microphone access work. Opt-in wicket Web Push when configured and the browser has permission |
+| Outside this build | Multi-instance Redis fan-out (G1), multiple simultaneous matches |
 
 ## Contract
 
@@ -95,3 +95,12 @@ If the provider returns HTTP 410, stop the application and run `python probe_ai.
 ### Live AI verification (21 December 2026)
 
 The developer's Windows local run verified the NVIDIA model `nvidia/nemotron-3.5-super-vl-120b-a12b`. `verify_live.py` reported a newly generated commentary line and returned the top-scorer answer with `source: model` and sequence 1641. The Nano model had returned HTTP 410. Actual live moderation can be checked separately using `python verify_moderation.py http://127.0.0.1:8000`. It creates a QA fan and sends one harmless chat message; the account and message remain in the database after logout. Run only on a deployment you control. The script verifies model-origin approvals and rejections, WebSocket chat reception, HTTP 429 rate limiting, and absence of blocked content from stored chat.
+
+
+### Wicket notifications (bonus)
+
+Install the updated requirements. Run `python setup_push.py` and supply a real contact email; the script generates a VAPID private key in the ignored `.env` without displaying it. Start with `python -m uvicorn server:app --env-file .env`. The Wicket alerts panel is shown on supported secure origins (HTTPS or localhost). Enable alerts, approve the browser prompt, leave the simulator running, and close the page tab. Keep the browser running for the test. A real wicket triggers encrypted Web Push via a bounded background queue. The server logs push-service acceptance; the browser/OS controls delivery and display. Opt out via the same panel. Persist the same PUSH_PRIVATE_KEY and PUSH_SUBJECT in hosting secrets; rotating the key requires fresh device subscriptions. No service credentials are committed.
+
+Tests cover VAPID encryption with a mocked service, endpoint validation, opt-in, opt-out, wicket dispatch and expired subscription cleanup. Actual external browser push must be verified separately. This is best-effort delivery: stale notifications are skipped, queues are bounded, and unsupported browsers do not show the feature.
+
+Developer's local live moderation run passed model-origin approval, model-origin rejection (422), 429 rate limiting, WebSocket reception and blocked-content absence. Codex assisted with the push implementation and automated tests; browser push delivery remains to be verified.

@@ -1,7 +1,8 @@
-const cacheName = "krikbuzz-v3";
+const cacheName = "krikbuzz-v4";
 const shell = [
   "/",
   "/app.js",
+  "/push.js",
   "/stats.js",
   "/charts.js",
   "/style.css",
@@ -27,4 +28,26 @@ self.addEventListener("fetch", (e) => {
   if (url.origin === location.origin && shell.includes(url.pathname)) {
     e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
   }
+});
+
+self.addEventListener("push", (event) => {
+  try {
+    const data = event.data.json();
+    if (!Number.isInteger(data.seq) || typeof data.title !== "string" || typeof data.body !== "string") return;
+    event.waitUntil(self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: "/icon.svg",
+      tag: "wicket-" + data.seq,
+    }));
+  } catch {}
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const existing = windows.find(client => new URL(client.url).origin === self.location.origin);
+    if (existing) return existing.focus();
+    return self.clients.openWindow("/");
+  })());
 });

@@ -2,3 +2,6 @@ fastapi==0.141.1
 uvicorn==0.52.1
 httpx==0.28.1
 websockets==16.0
+
+pywebpush==2.5.0
+python-dotenv==1.2.4

@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field, ConfigDict
 import ai
+import push_alerts
 from cricket import start, deliver, points, TEAMS, OVERS
 
 
@@ -39,12 +40,14 @@ CREATE INDEX IF NOT EXISTS by_innings ON balls(innings,seq);
 CREATE TABLE IF NOT EXISTS picks(uid INTEGER REFERENCES users,innings INTEGER,over INTEGER,bucket TEXT,points INTEGER,PRIMARY KEY(uid,innings,over));
 CREATE INDEX IF NOT EXISTS by_over ON picks(innings,over);
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,text TEXT,ts REAL);
+CREATE TABLE IF NOT EXISTS push_subscriptions(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS highlights(innings INTEGER PRIMARY KEY,lines TEXT);
 """)
 
 
 clients = {}
 tasks = set()
+push_queue = None
 limits: dict[tuple, deque] = {}
 limit_windows: dict[tuple, float] = {}
 _last_limit_prune = 0.0
@@ -124,6 +127,44 @@ async def summarize(innings):
     broadcast(dict(type="summary", innings=innings, lines=lines))
 
 
+async def wicket_worker():
+    """Deliver notifications off the simulation path with bounded concurrency."""
+    while True:
+        ball = await push_queue.get()
+        payload = {
+            "seq": ball["seq"],
+            "title": "Wicket! " + ball["team"],
+            "body": f"{ball['batter']} out. {ball['team']} {ball['total']}/{ball['wickets']} ({ball['overs']} ov)",
+        }
+        rows = db.execute(
+            "SELECT endpoint, p256dh, auth FROM push_subscriptions"
+        ).fetchall()
+        for offset in range(0, len(rows), 8):
+            if time.time() * 1000 - ball["ts"] > 45000:
+                break
+            batch = rows[offset : offset + 8]
+            results = await asyncio.gather(
+                *(
+                    asyncio.to_thread(
+                        push_alerts.send,
+                        {
+                            "endpoint": row["endpoint"],
+                            "keys": {"p256dh": row["p256dh"], "auth": row["auth"]},
+                        },
+                        payload,
+                    )
+                    for row in batch
+                )
+            )
+            with db:
+                for row, expired in zip(batch, results):
+                    if expired:
+                        db.execute(
+                            "DELETE FROM push_subscriptions WHERE endpoint=? AND auth=?",
+                            (row["endpoint"], row["auth"]),
+                        )
+
+
 def tick():
     # No await from reading state through commit and fan-out. One event loop owns all writes.
     seq, old = latest()
@@ -159,6 +200,8 @@ def tick():
                 (b["innings"], b["over"]),
             )
     broadcast(b)
+    if b["wicket"] and push_queue is not None and not push_queue.full():
+        push_queue.put_nowait(b)
     if b["overEnded"]:
         broadcast(dict(type="leaderboard", leaderboard=leaders()))
     if b["ended"]:
@@ -181,7 +224,9 @@ def digest(password, salt):
 
 @asynccontextmanager
 async def lifespan(app):
+    global push_queue
     open_db()
+    push_queue = None
     if os.getenv("ADMIN_PASSWORD") and os.getenv("ADMIN_EMAIL"):
         email = os.environ["ADMIN_EMAIL"].lower()
         salt = secrets.token_hex(16)
@@ -194,6 +239,9 @@ async def lifespan(app):
             )
         if one("SELECT role FROM users WHERE email=?", email)[0] != "admin":
             raise RuntimeError("Choose an unused admin email")
+    if push_alerts.public_key():
+        push_queue = asyncio.Queue(maxsize=32)
+        spawn(wicket_worker())
     tick()
     spawn(simulate())
     try:
@@ -214,6 +262,7 @@ async def lifespan(app):
                         *(close_ws(ws, code=1001) for ws in sockets),
                         return_exceptions=True,
                     )
+        push_queue = None
         limits.clear()
         limit_windows.clear()
         db.close()
@@ -469,6 +518,41 @@ async def mine(u=Depends(user)):
 @app.get(base + "/leaderboard")
 async def leaderboard():
     return {"leaderboard": leaders()}
+
+
+@app.get(base + "/push/config")
+async def push_config():
+    key = push_alerts.public_key()
+    return {"enabled": bool(key), "publicKey": key}
+
+
+@app.post(base + "/push/subscribe")
+async def push_subscribe(body: push_alerts.Subscription, request: Request):
+    limit(("push", request.client.host), 20, 60)
+    if not push_alerts.public_key():
+        raise HTTPException(503, "Wicket alerts are not configured.")
+    with db:
+        if not one("SELECT 1 FROM push_subscriptions WHERE endpoint=?", body.endpoint):
+            count = one("SELECT count(*) FROM push_subscriptions")[0]
+            if count >= 250:
+                raise HTTPException(503, "Alerts capacity reached.")
+        db.execute(
+            """INSERT INTO push_subscriptions VALUES (?,?,?)
+               ON CONFLICT(endpoint) DO UPDATE SET p256dh=excluded.p256dh, auth=excluded.auth""",
+            (body.endpoint, body.keys.p256dh, body.keys.auth),
+        )
+    return {"ok": True}
+
+
+@app.post(base + "/push/unsubscribe")
+async def push_unsubscribe(body: push_alerts.Subscription, request: Request):
+    limit(("push", request.client.host), 20, 60)
+    with db:
+        db.execute(
+            "DELETE FROM push_subscriptions WHERE endpoint=? AND auth=?",
+            (body.endpoint, body.keys.auth),
+        )
+    return {"ok": True}
 
 
 @app.post(base + "/chat")

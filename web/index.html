@@ -24,6 +24,7 @@
     <script defer src="/stats.js"></script>
     <script defer src="/charts.js"></script>
     <script defer src="/app.js"></script>
+    <script defer src="/push.js"></script>
   </head>
   <body>
     <header class="topbar">
@@ -300,6 +301,14 @@
               </button>
             </form>
             <div id="notice" role="status"></div>
+          </section>
+
+          <section id="wicketAlerts" class="panel wicket-alerts" hidden>
+            <div class="row panel-head">
+              <h2>Wicket alerts</h2>
+              <button id="pushToggle" type="button" disabled>Enable</button>
+            </div>
+            <p id="pushStatus" class="sub" role="status">Get a notification when a wicket falls, even with this tab closed.</p>
           </section>
 
           <section id="highlights" class="panel highlights-panel" hidden>
