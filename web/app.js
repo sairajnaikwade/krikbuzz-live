@@ -185,8 +185,9 @@ function score() {
   text("miniOvers", `${b.overs} ov`);
 
   const ballsLeft = Math.max(0, 60 - b.legalBalls);
+  const runsNeeded = b.target ? Math.max(0, b.target - b.total) : 0;
   let info = b.target
-    ? `Need ${Math.max(0, b.target - b.total)} from ${ballsLeft} balls`
+    ? `Need ${runsNeeded} ${runsNeeded === 1 ? "run" : "runs"} from ${ballsLeft} ${ballsLeft === 1 ? "ball" : "balls"}`
     : "Mumbai batting first";
   if (b.ended) {
     info = !b.target
@@ -220,7 +221,7 @@ function score() {
     chips.push(chip("blank"));
   }
   $("recent").replaceChildren(...chips);
-  text("sum", `${b.overRuns} runs`);
+  text("sum", `${b.overRuns} ${b.overRuns === 1 ? "run" : "runs"}`);
 
   if (window.KrikbuzzStats) window.KrikbuzzStats.render($("card"), data.balls);
   if (window.KrikbuzzCharts) window.KrikbuzzCharts.render($("analytics"), data.balls);

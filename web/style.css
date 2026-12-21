@@ -53,6 +53,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html {
   -webkit-text-size-adjust: 100%;
 }
@@ -321,10 +325,18 @@ button:disabled {
   overflow: hidden;
   color: #f8fafc;
   background:
-    url(/stadium.svg) no-repeat right top / cover,
-    var(--hero-bg);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  padding: 18px 20px 0;
+    linear-gradient(
+      90deg,
+      #0b241f 0%,
+      #0b241f 34%,
+      rgba(11, 36, 31, 0.78) 52%,
+      rgba(11, 36, 31, 0.18) 76%,
+      rgba(11, 36, 31, 0.04) 100%
+    ),
+    url(/stadium.svg) no-repeat right top / auto calc(100% - 54px),
+    #0b241f;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  padding: 22px 26px 0;
   box-shadow: var(--shadow);
   transition: border-color 0.25s ease;
 }
@@ -447,11 +459,14 @@ button:disabled {
 
 .hero-main {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 22px;
+}
+
+.hero-score-col {
+  max-width: 560px;
 }
 
 .hero h1 {
@@ -490,16 +505,17 @@ button:disabled {
 
 .hero-metrics {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
+  margin-top: 12px;
 }
 
 .metric {
-  background: rgba(15, 23, 42, 0.65);
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(7, 26, 22, 0.78);
+  border: 1px solid rgba(184, 243, 74, 0.18);
   border-radius: 10px;
-  padding: 7px 12px;
-  min-width: 82px;
+  padding: 6px 11px;
+  min-width: 78px;
 }
 
 .metric-label {
@@ -520,10 +536,10 @@ button:disabled {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin: 0 -20px;
-  padding: 12px 20px;
-  background: var(--hero-bar);
-  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  margin: 0 -26px;
+  padding: 12px 26px;
+  background: rgba(7, 26, 22, 0.94);
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 .over-label {
@@ -1252,6 +1268,26 @@ dialog::backdrop {
   }
   .podium {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .hero {
+    background:
+      linear-gradient(
+        90deg,
+        #0b241f 0%,
+        rgba(11, 36, 31, 0.88) 48%,
+        rgba(11, 36, 31, 0.35) 80%,
+        rgba(11, 36, 31, 0.15) 100%
+      ),
+      url(/stadium.svg) no-repeat right top / auto calc(100% - 54px),
+      #0b241f;
+    padding: 16px 16px 0;
+  }
+  .over {
+    margin: 0 -16px;
+    padding: 10px 16px;
   }
 }
 

@@ -87,7 +87,10 @@ window.KrikbuzzStats = (() => {
     if (!last.ended) {
       const bar = el("div", null, "partnership-bar num");
       bar.append(
-        el("span", `Current partnership: ${partnership.runs} runs (${partnership.balls} balls)`),
+        el(
+          "span",
+          `Current partnership: ${partnership.runs} ${partnership.runs === 1 ? "run" : "runs"} (${partnership.balls} ${partnership.balls === 1 ? "ball" : "balls"})`,
+        ),
         el("span", `Extras: ${last.extras} · Total: ${last.total}/${last.wickets}`),
       );
       frag.append(bar);
