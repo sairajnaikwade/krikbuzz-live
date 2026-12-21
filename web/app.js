@@ -8,6 +8,7 @@ let picks = [],
   signup = false,
   socket,
   retry = 500,
+  reconnectTimer = null,
   next;
 const latest = () => data?.balls.at(-1);
 const text = (id, value) => ($(id).textContent = value);
@@ -224,6 +225,8 @@ async function connect() {
     const ws = (socket = new WebSocket(url));
     ws.onmessage = (event) => receive(JSON.parse(event.data));
     ws.onopen = async () => {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
       retry = 500;
       text("status", "Live");
       $("status").className = "live";
@@ -252,7 +255,8 @@ async function connect() {
 function reconnect() {
   $("status").className = "";
   text("status", latest() ? "Offline · Saved score" : "Retrying…");
-  setTimeout(connect, retry);
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(connect, retry);
   retry = Math.min(8000, retry * 2);
 }
 function setUser(value) {

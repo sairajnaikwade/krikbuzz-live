@@ -1,6 +1,6 @@
 import asyncio
-from collections import defaultdict, deque
-from contextlib import asynccontextmanager
+from collections import deque
+from contextlib import asynccontextmanager, closing, suppress
 import hashlib
 import json
 import os
@@ -45,7 +45,9 @@ CREATE TABLE IF NOT EXISTS highlights(innings INTEGER PRIMARY KEY,lines TEXT);
 
 clients = {}
 tasks = set()
-limits = defaultdict(deque)
+limits: dict[tuple, deque] = {}
+limit_windows: dict[tuple, float] = {}
+_last_limit_prune = 0.0
 
 
 def spawn(coro):
@@ -73,11 +75,16 @@ def history(innings):
     ]
 
 
+async def close_ws(ws, code=1000):
+    with suppress(WebSocketDisconnect, RuntimeError, OSError):
+        await ws.close(code=code)
+
+
 def broadcast(event):
     for ws, queue in list(clients.items()):
         if queue.full():
-            clients.pop(ws)
-            spawn(ws.close(code=1013))
+            clients.pop(ws, None)
+            spawn(close_ws(ws, code=1013))
         else:
             queue.put_nowait(event)
 
@@ -190,8 +197,15 @@ async def lifespan(app):
     timer = spawn(simulate())
     yield
     timer.cancel()
+    for ws in list(clients):
+        clients.pop(ws, None)
+        spawn(close_ws(ws, code=1001))
     for t in list(tasks):
         t.cancel()
+    if tasks:
+        await asyncio.gather(*list(tasks), return_exceptions=True)
+    limits.clear()
+    limit_windows.clear()
     db.close()
 
 
@@ -224,13 +238,38 @@ class Ask(BaseModel):
     question: str = Field(min_length=1, max_length=200)
 
 
+def prune_limits(now=None):
+    global _last_limit_prune
+    if now is None:
+        now = time.monotonic()
+    for key in list(limits):
+        q = limits[key]
+        window = limit_windows[key]
+        while q and now - q[0] >= window:
+            q.popleft()
+        if not q:
+            limits.pop(key, None)
+            limit_windows.pop(key, None)
+    _last_limit_prune = now
+
+
 def limit(key, n, window):
-    q = limits[key]
     now = time.monotonic()
-    while q and now - q[0] >= window:
-        q.popleft()
-    if len(q) >= n:
+    if now - _last_limit_prune >= 60 or len(limits) > 1000:
+        prune_limits(now)
+    q = limits.get(key)
+    if q is not None:
+        while q and now - q[0] >= window:
+            q.popleft()
+        if not q:
+            limits.pop(key, None)
+            limit_windows.pop(key, None)
+            q = None
+    if q is not None and len(q) >= n:
         raise HTTPException(429, "Slow down and try again shortly.")
+    if q is None:
+        q = limits[key] = deque()
+    limit_windows[key] = window
     q.append(now)
 
 
@@ -367,7 +406,7 @@ async def balls(since: int = Query(0, ge=0, le=2**63 - 1)):
 
     def stream():
         # Separate read connection for large catch-ups.
-        with sqlite3.connect(os.getenv("DB_PATH", "match.sqlite")) as reader:
+        with closing(sqlite3.connect(os.getenv("DB_PATH", "match.sqlite"))) as reader:
             yield '{"balls":['
             first = True
             rows = reader.execute(
@@ -455,31 +494,39 @@ async def socket(
     await ws.accept()
     end = latest()[0]
     if matchId != "demo" or since > end:
-        return await ws.close(code=1008)
+        return await close_ws(ws, code=1008)
     queue = clients[ws] = asyncio.Queue(512)
 
     async def sender():
         cursor = since
-        while cursor < end:
-            rows = db.execute(
-                "SELECT seq,event FROM balls WHERE seq>? AND seq<=? ORDER BY seq LIMIT 128",
-                (cursor, end),
-            ).fetchall()
-            for cursor, event in rows:
-                await ws.send_text(event)
-            await asyncio.sleep(0)
-        while True:
-            await ws.send_json(await queue.get())
+        try:
+            while cursor < end:
+                rows = db.execute(
+                    "SELECT seq,event FROM balls WHERE seq>? AND seq<=? ORDER BY seq LIMIT 128",
+                    (cursor, end),
+                ).fetchall()
+                if not rows:
+                    break
+                for cursor, event in rows:
+                    await ws.send_text(event)
+                await asyncio.sleep(0)
+            while True:
+                await ws.send_json(await queue.get())
+        except (WebSocketDisconnect, RuntimeError, OSError):
+            clients.pop(ws, None)
+            await close_ws(ws, code=1001)
 
     writer = spawn(sender())
     try:
         while True:
             await ws.receive_text()
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError, OSError):
         pass
     finally:
         clients.pop(ws, None)
         writer.cancel()
+        with suppress(asyncio.CancelledError):
+            await writer
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True))
