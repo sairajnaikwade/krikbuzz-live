@@ -194,19 +194,28 @@ async def lifespan(app):
         if one("SELECT role FROM users WHERE email=?", email)[0] != "admin":
             raise RuntimeError("Choose an unused admin email")
     tick()
-    timer = spawn(simulate())
-    yield
-    timer.cancel()
-    for ws in list(clients):
-        clients.pop(ws, None)
-        spawn(close_ws(ws, code=1001))
-    for t in list(tasks):
-        t.cancel()
-    if tasks:
-        await asyncio.gather(*list(tasks), return_exceptions=True)
-    limits.clear()
-    limit_windows.clear()
-    db.close()
+    spawn(simulate())
+    try:
+        yield
+    finally:
+        # Stop writers and simulator before sending close frames or closing SQLite.
+        sockets = list(clients)
+        clients.clear()
+        running = list(tasks)
+        for task in running:
+            task.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
+        # Do not put these close tasks in the cancelled task set.
+        if sockets:
+            with suppress(TimeoutError):
+                async with asyncio.timeout(3):
+                    await asyncio.gather(
+                        *(close_ws(ws, code=1001) for ws in sockets),
+                        return_exceptions=True,
+                    )
+        limits.clear()
+        limit_windows.clear()
+        db.close()
 
 
 app = FastAPI(lifespan=lifespan)

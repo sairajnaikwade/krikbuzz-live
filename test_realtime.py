@@ -2,7 +2,7 @@ import asyncio
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 import ai
@@ -15,6 +15,22 @@ class RealtimeReliability(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_shutdown_closes_registered_sockets(self):
+        import server
+
+        async def exercise():
+            ws = AsyncMock()
+            async with server.lifespan(server.app):
+                server.clients[ws] = asyncio.Queue(512)
+            ws.close.assert_awaited_once_with(code=1001)
+            self.assertFalse(server.clients)
+            self.assertFalse(server.tasks)
+
+        with patch.dict(os.environ, DB_PATH=self.db_path, ADMIN_EMAIL=""), patch.object(
+            ai, "KEY", None
+        ):
+            asyncio.run(exercise())
 
     def test_stale_sequence_and_invalid_match_rejected(self):
         with patch.dict(os.environ, DB_PATH=self.db_path), patch.object(
@@ -40,6 +56,7 @@ class RealtimeReliability(unittest.TestCase):
             import server
 
             with TestClient(server.app) as client:
+
                 async def advance_to_5():
                     for _ in range(4):
                         server.tick()
