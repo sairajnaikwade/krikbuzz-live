@@ -1,0 +1,365 @@
+import asyncio
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+from typing import Literal
+from fastapi import FastAPI, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
+from fastapi.staticfiles import StaticFiles
+from fastapi.security import HTTPBearer
+from pydantic import BaseModel, Field, ConfigDict
+import ai
+from cricket import start, deliver, points, TEAMS, OVERS
+
+db = sqlite3.connect(os.getenv("DB_PATH","match.sqlite"))
+db.row_factory = sqlite3.Row
+db.executescript("""
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE,name TEXT,salt TEXT,pw TEXT,role TEXT);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expiry INTEGER);
+CREATE TABLE IF NOT EXISTS balls(seq INTEGER PRIMARY KEY,innings INTEGER,event TEXT,state TEXT);
+CREATE INDEX IF NOT EXISTS by_innings ON balls(innings,seq);
+CREATE TABLE IF NOT EXISTS picks(uid INTEGER REFERENCES users,innings INTEGER,over INTEGER,bucket TEXT,points INTEGER,PRIMARY KEY(uid,innings,over));
+CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,text TEXT,ts REAL);
+CREATE TABLE IF NOT EXISTS highlights(innings INTEGER PRIMARY KEY,lines TEXT);
+""")
+clients = {}
+tasks = set()
+limits = defaultdict(deque)
+
+
+def spawn(coro):
+    t = asyncio.create_task(coro)
+    tasks.add(t)
+    t.add_done_callback(tasks.discard)
+    return t
+
+
+def one(sql,*args):
+    return db.execute(sql,args).fetchone()
+
+
+def latest():
+    row = one("SELECT * FROM balls ORDER BY seq DESC LIMIT 1")
+    return (row["seq"],json.loads(row["state"])) if row else (0,start())
+
+
+def history(innings):
+    return [json.loads(r[0]) for r in db.execute("SELECT event FROM balls WHERE innings=? ORDER BY seq",(innings,))]
+
+
+def broadcast(event):
+    for ws,queue in list(clients.items()):
+        if queue.full():
+            clients.pop(ws)
+            spawn(ws.close(code=1013))
+        else:
+            queue.put_nowait(event)
+
+
+def leaders():
+    return [dict(r) for r in db.execute("""SELECT u.id,u.name,sum(p.points) points
+        FROM picks p JOIN users u ON u.id=p.uid WHERE points IS NOT NULL
+        GROUP BY u.id ORDER BY points DESC,u.id LIMIT 100""")]
+
+
+async def enrich(b):
+    line, used = await ai.commentary(b)
+    if used:
+        updated = dict(b,commentary=line,ai=True)
+        with db:
+            db.execute("UPDATE balls SET event=? WHERE seq=?",(json.dumps(updated),b["seq"]))
+        broadcast(dict(type="commentary",seq=b["seq"],commentary=line))
+
+
+async def summarize(innings):
+    balls = history(innings)
+    f = ai.facts(balls)
+    label = await ai.choose("Pick the most interesting third highlight for this innings.",f,["extras","sixes","fours","rate"])
+    lines = [f["score"], f["top"], f[label or "sixes"]]
+    with db:
+        db.execute("INSERT OR REPLACE INTO highlights VALUES (?,?)",(innings,json.dumps(lines)))
+    broadcast(dict(type="summary",innings=innings,lines=lines))
+
+
+def tick():
+    # No await from reading state through commit and fan-out. One event loop owns all writes.
+    seq,old = latest()
+    state,b = deliver(old,seq+1)
+    b.update(ts=int(time.time()*1000),commentary=list(ai.lines(b).values())[seq%3],ai=False)
+    with db:
+        db.execute("INSERT INTO balls VALUES (?,?,?,?)",(seq+1,b["innings"],json.dumps(b),json.dumps(state)))
+        if b["overEnded"]:
+            for pick in db.execute("SELECT uid,bucket FROM picks WHERE innings=? AND over=?",(b["innings"],b["over"])).fetchall():
+                db.execute("UPDATE picks SET points=? WHERE uid=? AND innings=? AND over=?",
+                           (points(pick["bucket"],b["overRuns"]),pick["uid"],b["innings"],b["over"]))
+    broadcast(b)
+    if b["overEnded"]:
+        broadcast(dict(type="leaderboard",leaderboard=leaders()))
+    if b["ended"]:
+        spawn(summarize(b["innings"]))
+    spawn(enrich(b))
+    return b
+
+
+async def simulate():
+    while True:
+        await asyncio.sleep(2.5)
+        tick()
+
+
+def digest(password,salt):
+    return hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt),n=2**15,r=8,p=2,maxmem=67108864).hex()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    if os.getenv("ADMIN_PASSWORD") and os.getenv("ADMIN_EMAIL"):
+        email = os.environ["ADMIN_EMAIL"].lower()
+        salt = secrets.token_hex(16)
+        pw = await asyncio.to_thread(digest,os.environ["ADMIN_PASSWORD"],salt)
+        with db:
+            db.execute("""INSERT INTO users(email,name,salt,pw,role) VALUES (?,'Admin',?,?,'admin')
+                ON CONFLICT(email) DO UPDATE SET salt=excluded.salt,pw=excluded.pw WHERE role='admin'""",(email,salt,pw))
+        if one("SELECT role FROM users WHERE email=?",email)[0] != "admin":
+            raise RuntimeError("Choose an unused admin email")
+    tick()
+    timer = spawn(simulate())
+    yield
+    timer.cancel()
+    for t in list(tasks):
+        t.cancel()
+
+
+app = FastAPI(lifespan=lifespan)
+bearer = HTTPBearer(auto_error=False)
+
+
+class Login(BaseModel):
+    email: str = Field(max_length=254,pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(min_length=8,max_length=128)
+
+
+class Signup(Login):
+    name: str = Field(min_length=1,max_length=36,pattern=r"\S")
+
+
+class Pick(BaseModel):
+    innings: int = Field(ge=1,le=10**9)
+    over: int = Field(ge=1,le=OVERS)
+    bucket: Literal["0-5","6-10","11+"]
+
+
+class Chat(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    text: str = Field(min_length=1,max_length=280)
+
+
+class Ask(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    question: str = Field(min_length=1,max_length=200)
+
+
+def limit(key,n,window):
+    q = limits[key]
+    now = time.monotonic()
+    while q and now-q[0]>=window:
+        q.popleft()
+    if len(q)>=n:
+        raise HTTPException(429,"Slow down and try again shortly.")
+    q.append(now)
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def user(auth=Depends(bearer)):
+    row = auth and one("""SELECT id,name,email,role FROM sessions JOIN users ON users.id=uid
+        WHERE token=? AND expiry>?""",token_hash(auth.credentials),time.time())
+    if not row:
+        raise HTTPException(401,"Please sign in again.")
+    return dict(row)
+
+
+def session(email):
+    u = dict(one("SELECT id,name,email,role FROM users WHERE email=?",email))
+    token = secrets.token_urlsafe(32)
+    with db:
+        db.execute("DELETE FROM sessions WHERE expiry<?",(time.time(),))
+        db.execute("INSERT INTO sessions VALUES (?,?,?)",(token_hash(token),u["id"],time.time()+604800))
+    return dict(token=token,user=u)
+
+
+password_slots = asyncio.Semaphore(3)
+
+
+@app.post("/api/auth/signup")
+async def signup(body:Signup, request:Request):
+    limit(("auth",request.client.host),100,60)
+    email,salt = body.email.lower(), secrets.token_hex(16)
+    async with password_slots:
+        pw = await asyncio.to_thread(digest,body.password,salt)
+    try:
+        with db:
+            db.execute("INSERT INTO users(email,name,salt,pw,role) VALUES (?,?,?,?,'fan')",(email,body.name.strip(),salt,pw))
+    except sqlite3.IntegrityError:
+        raise HTTPException(409,"Email already registered.")
+    return session(email)
+
+
+@app.post("/api/auth/login")
+async def login(body:Login,request:Request):
+    limit(("auth",request.client.host),100,60)
+    email = body.email.lower()
+    row = one("SELECT * FROM users WHERE email=?",email)
+    async with password_slots:
+        pw = await asyncio.to_thread(digest,body.password,row["salt"] if row else "00"*16)
+    if not row or not secrets.compare_digest(pw,row["pw"]):
+        raise HTTPException(401,"Invalid email or password.")
+    return session(email)
+
+
+@app.post("/api/auth/logout")
+async def logout(auth=Depends(bearer),u=Depends(user)):
+    with db:
+        db.execute("DELETE FROM sessions WHERE token=?",(token_hash(auth.credentials),))
+    return {"ok":True}
+
+
+@app.get("/api/health")
+async def health():
+    return {"status":"ok"}
+
+
+def next_pick(b):
+    return dict(innings=b["innings"]+int(b["ended"] or b["over"]==OVERS),
+                over=1 if b["ended"] or b["over"]==OVERS else b["over"]+1)
+
+
+@app.get("/api/matches")
+async def matches():
+    seq,s = latest()
+    b = json.loads(one("SELECT event FROM balls WHERE seq=?",seq)[0])
+    return {"matches":[dict(id="demo",teams=TEAMS,status="live",score=b,nextPrediction=next_pick(b))]}
+
+
+base = "/api/matches/demo"
+
+
+@app.get(base+"/snapshot")
+async def snapshot():
+    seq,s = latest()
+    summary = one("SELECT * FROM highlights ORDER BY innings DESC LIMIT 1")
+    chat = [dict(r) for r in db.execute("SELECT c.id,u.name,c.text FROM chat c JOIN users u ON u.id=c.uid ORDER BY c.id DESC LIMIT 50")]
+    return dict(balls=history(s["innings"]),leaderboard=leaders(),chat=chat[::-1],
+                summary=json.loads(summary["lines"]) if summary else [], configured=bool(ai.KEY and ai.MODEL))
+
+
+@app.get(base+"/balls")
+async def balls(since:int=Query(0,ge=0,le=2**63-1)):
+    from fastapi.responses import StreamingResponse
+    end = latest()[0]
+    def stream():
+        # Separate read connection for large catch-ups.
+        with sqlite3.connect(os.getenv("DB_PATH","match.sqlite")) as reader:
+            yield '{"balls":['
+            first = True
+            rows = reader.execute("SELECT event FROM balls WHERE seq>? AND seq<=? ORDER BY seq",(since,end))
+            while batch := rows.fetchmany(256):
+                yield ("" if first else ",") + ",".join(r[0] for r in batch)
+                first = False
+            yield "]}"
+    return StreamingResponse(stream(),media_type="application/json")
+
+
+@app.post(base+"/simulate")
+async def manual(u=Depends(user)):
+    if u["role"]!="admin":
+        raise HTTPException(403,"Admin only.")
+    limit(("admin",u["id"]),5,10)
+    return tick()
+
+
+@app.post(base+"/predictions")
+async def predict(p:Pick,u=Depends(user)):
+    b = json.loads(one("SELECT event FROM balls ORDER BY seq DESC LIMIT 1")[0])
+    if next_pick(b) != dict(innings=p.innings,over=p.over):
+        raise HTTPException(409,"Over locked. Pick the upcoming over.")
+    try:
+        with db:
+            db.execute("INSERT INTO picks VALUES (?,?,?,?,NULL)",(u["id"],p.innings,p.over,p.bucket))
+    except sqlite3.IntegrityError:
+        raise HTTPException(409,"You already picked this over.")
+    return p
+
+
+@app.get(base+"/predictions")
+async def mine(u=Depends(user)):
+    return [dict(r) for r in db.execute("SELECT innings,over,bucket,points FROM picks WHERE uid=? ORDER BY innings DESC,over DESC LIMIT 5",(u["id"],))]
+
+
+@app.get(base+"/leaderboard")
+async def leaderboard():
+    return {"leaderboard":leaders()}
+
+
+@app.post(base+"/chat")
+async def chat(body:Chat,u=Depends(user)):
+    limit(("chat",u["id"]),5,10)
+    allowed = await ai.moderate(body.text)
+    if allowed is None:
+        raise HTTPException(503,"Moderation unavailable. Please retry.")
+    if not allowed:
+        raise HTTPException(422,"Please keep chat respectful.")
+    with db:
+        key = db.execute("INSERT INTO chat(uid,text,ts) VALUES (?,?,?)",(u["id"],body.text,time.time())).lastrowid
+    event = dict(type="chat",name=u["name"],text=body.text,id=key)
+    broadcast(event)
+    return event
+
+
+@app.post(base+"/ask")
+async def ask(body:Ask,request:Request):
+    limit(("ask",request.client.host),30,60)
+    innings = latest()[1]["innings"]
+    data = history(innings)
+    return dict(answer=await ai.answer(body.question,data),seq=data[-1]["seq"])
+
+
+@app.websocket("/ws")
+async def socket(ws:WebSocket,matchId:str,since:int=Query(0,ge=0,le=2**63-1)):
+    await ws.accept()
+    end = latest()[0]
+    if matchId!="demo" or since>end:
+        return await ws.close(code=1008)
+    queue = clients[ws] = asyncio.Queue(512)
+
+    async def sender():
+        cursor = since
+        while cursor<end:
+            rows = db.execute("SELECT seq,event FROM balls WHERE seq>? AND seq<=? ORDER BY seq LIMIT 128",(cursor,end)).fetchall()
+            for cursor,event in rows:
+                await ws.send_text(event)
+            await asyncio.sleep(0)
+        while True:
+            await ws.send_json(await queue.get())
+
+    writer = spawn(sender())
+    try:
+        while True:
+            await ws.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        clients.pop(ws,None)
+        writer.cancel()
+
+
+app.mount("/",StaticFiles(directory=Path(__file__).parent/"web",html=True))
