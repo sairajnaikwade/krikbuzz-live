@@ -110,8 +110,18 @@ class Contract(unittest.TestCase):
                             )
                             self.assertEqual(ws.receive_json()["type"], "chat")
                         self.assertEqual(post("chat", {"text": "Hi"}).status_code, 429)
+                        blocked = post("chat", {"text": "you idiot"}, root)
+                        self.assertEqual(blocked.status_code, 422)
                         self.assertEqual(
-                            post("chat", {"text": "you idiot"}, root).status_code, 422
+                            blocked.headers["X-Moderation-Source"], "local-filter"
+                        )
+                        with patch.object(
+                            ai, "moderate_details", return_value=(False, "model")
+                        ):
+                            blocked = post("chat", {"text": "model test"}, root)
+                        self.assertEqual(blocked.status_code, 422)
+                        self.assertEqual(
+                            blocked.headers["X-Moderation-Source"], "model"
                         )
                     self.assertIn(
                         "1 run",

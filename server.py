@@ -478,7 +478,9 @@ async def chat(body: Chat, u=Depends(user)):
     if allowed is None:
         raise HTTPException(503, "Moderation unavailable. Please retry.")
     if not allowed:
-        raise HTTPException(422, "Please keep chat respectful.")
+        raise HTTPException(
+            422, "Please keep chat respectful.", headers={"X-Moderation-Source": source}
+        )
     with db:
         key = db.execute(
             "INSERT INTO chat(uid,text,ts) VALUES (?,?,?)",
