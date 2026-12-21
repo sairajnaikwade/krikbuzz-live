@@ -616,7 +616,7 @@ $("question").onsubmit = async (e) => {
   text("answer", "Checking the scorecard…");
   try {
     const result = await api(base + "/ask", { question: field.value });
-    text("answer", `${result.answer} · #${result.seq}`);
+    text("answer", `${result.answer} · #${result.seq} · ${result.source === "model" ? "AI-assisted" : "Local facts"}`);
     field.value = "";
   } catch (err) {
     text("answer", err.message);

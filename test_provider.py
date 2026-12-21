@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections import deque
 from unittest import TestCase
 from unittest.mock import patch
 import httpx
@@ -10,6 +11,74 @@ import cricket
 
 
 class Provider(TestCase):
+    def setUp(self):
+        for name in ("requests", "background_requests"):
+            patcher = patch.object(ai, name, deque())
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_nvidia_payload_and_budget(self):
+        with patch.object(
+            ai, "URL", "https://integrate.api.nvidia.com/v1/chat/completions"
+        ), patch.object(ai, "MODEL", "nvidia/nemotron-3-nano-30b-a3b"), patch.object(
+            ai, "MAX_RPM", 4
+        ):
+            self.assertEqual(
+                ai.payload("task", {})["chat_template_kwargs"],
+                {"enable_thinking": False},
+            )
+            self.assertTrue(ai.reserve_request(True))
+            self.assertTrue(ai.reserve_request(True))
+            self.assertFalse(ai.reserve_request(True))
+            self.assertTrue(ai.reserve_request(False))
+            self.assertTrue(ai.reserve_request(False))
+            self.assertFalse(ai.reserve_request(False))
+            with patch.object(ai.time, "monotonic", return_value=ai.requests[-1] + 61):
+                self.assertTrue(ai.reserve_request(True))
+        with patch.object(ai, "URL", "https://api.openai.com/v1/chat/completions"):
+            self.assertNotIn("chat_template_kwargs", ai.payload("task", {}))
+
+    def test_answer_and_moderation_sources(self):
+        _, ball = cricket.deliver(cricket.start(), 1, "4")
+
+        async def exercise():
+            with patch.object(ai, "choose", return_value="top"):
+                answer, source = await ai.answer_details(
+                    "Who is the top scorer?", [ball]
+                )
+                self.assertIn("4 runs", answer)
+                self.assertEqual(source, "model")
+            with patch.object(ai, "choose", return_value=None):
+                answer, source = await ai.answer_details(
+                    "Who is the top scorer?", [ball]
+                )
+                self.assertIn("4 runs", answer)
+                self.assertEqual(source, "local")
+                self.assertEqual(
+                    await ai.moderate_details("Hello"), (None, "unavailable")
+                )
+            with patch.object(ai, "choose", return_value="allow"):
+                self.assertEqual(
+                    await ai.moderate_details("Good shot!"), (True, "model")
+                )
+
+        with patch.object(ai, "KEY", "mock"), patch.object(ai, "MODEL", "mock"):
+            asyncio.run(exercise())
+
+    def test_provider_429_fails_closed_for_chat(self):
+        transport = httpx.MockTransport(lambda req: httpx.Response(429))
+        client = httpx.AsyncClient
+        with patch.object(ai, "KEY", "mock"), patch.object(
+            ai, "MODEL", "mock"
+        ), patch.object(
+            httpx,
+            "AsyncClient",
+            side_effect=lambda **kw: client(transport=transport, **kw),
+        ):
+            self.assertEqual(
+                asyncio.run(ai.moderate_details("Good shot")), (None, "unavailable")
+            )
+
     def test_model_responses(self):
         emitted = []
 

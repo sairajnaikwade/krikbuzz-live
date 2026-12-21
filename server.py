@@ -113,6 +113,7 @@ async def summarize(innings):
         "Pick the most interesting third highlight for this innings.",
         f,
         ["extras", "sixes", "fours", "rate"],
+        background=True,
     )
     lines = [f["score"], f["top"], f[label or "sixes"]]
     with db:
@@ -473,7 +474,7 @@ async def leaderboard():
 @app.post(base + "/chat")
 async def chat(body: Chat, u=Depends(user)):
     limit(("chat", u["id"]), 5, 10)
-    allowed = await ai.moderate(body.text)
+    allowed, source = await ai.moderate_details(body.text)
     if allowed is None:
         raise HTTPException(503, "Moderation unavailable. Please retry.")
     if not allowed:
@@ -483,7 +484,9 @@ async def chat(body: Chat, u=Depends(user)):
             "INSERT INTO chat(uid,text,ts) VALUES (?,?,?)",
             (u["id"], body.text, time.time()),
         ).lastrowid
-    event = dict(type="chat", name=u["name"], text=body.text, id=key)
+    event = dict(
+        type="chat", name=u["name"], text=body.text, id=key, moderationSource=source
+    )
     broadcast(event)
     return event
 
@@ -493,7 +496,8 @@ async def ask(body: Ask, request: Request):
     limit(("ask", request.client.host), 30, 60)
     innings = latest()[1]["innings"]
     data = history(innings)
-    return dict(answer=await ai.answer(body.question, data), seq=data[-1]["seq"])
+    answer, source = await ai.answer_details(body.question, data)
+    return dict(answer=answer, seq=data[-1]["seq"], source=source)
 
 
 @app.websocket("/ws")

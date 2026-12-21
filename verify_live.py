@@ -28,6 +28,9 @@ with httpx.Client(base_url=url, timeout=15, trust_env=False) as client:
         base + "/ask", json={"question": "Who is the top scorer?"}
     ).json()
     assert "Top of this innings" in result["answer"], result
+    assert (
+        result.get("source") == "model"
+    ), "Ask used local fallback rather than the model"
     print(result)
     print(
         "Score, commentary and Q&A response passed. Check moderation separately with a fan login."

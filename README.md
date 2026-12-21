@@ -83,3 +83,9 @@ Unit and contract tests use a disposable database and mock provider responses. T
 21 December 2026 · OpenAI Codex assisted with implementation of the simulator, API, interface, constrained AI adapter, testing, debugging and documentation. Browser testing identified a GET request body bug during prediction refresh. Contract tests exposed a connection lifecycle issue and an incorrect expectation about strike rotation. These were corrected and retested. Production model calls require operator credentials. Update this log with subsequent tools, review and changes.
 
 Runtime AI uses an OpenAI-compatible chat completions API. Only outcome context, question text, chat text or generated cricket facts are sent as needed. Never enter secrets or private information into chat or questions. The browser's speech service may process microphone audio. With no credentials, the app uses local commentary, question patterns, a word filter and deterministic highlights. This fallback does not demonstrate live LLM operation.
+
+21 December 2026 · Codex assisted with socket shutdown regression coverage and NVIDIA compatibility; live NVIDIA credentials and quota still need operator verification.
+
+### Latest independent checks (21 December 2026)
+
+After Antigravity-assisted frontend and backend improvements and the Codex fixes above, the local suite passed 26/26 unit and integration tests. Browser smoke testing passed signup, prediction, chat, Ask, scorecard and offline reload. The native WebSocket load test passed 150/150 deliveries to 50 local fans with maximum 8.0 ms and p95 7.9 ms, followed by ordered replay of two missed deliveries and the next live ball. These are loopback measurements, and provider tests use mocked HTTP responses. Public deployment, actual provider responses and microphone permission still require verification.
