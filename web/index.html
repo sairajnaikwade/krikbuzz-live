@@ -2,83 +2,241 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Krikbuzz Live · Match centre</title>
-    <meta name="theme-color" content="#102c27" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Krikbuzz Live · Match Centre</title>
+    <meta name="theme-color" content="#070D17" />
     <link rel="icon" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      (() => {
+        const saved = localStorage.getItem("theme");
+        const sys = matchMedia("(prefers-color-scheme: light)").matches
+          ? "light"
+          : "dark";
+        const theme = saved === "light" || saved === "dark" ? saved : sys;
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
     <link rel="stylesheet" href="/style.css" />
+    <script defer src="/stats.js"></script>
+    <script defer src="/charts.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
-    <header>
-      <div class="wrap">
-        <img src="/icon.svg" width="36" alt="" /><strong
-          >Krikbuzz<span> Live</span></strong
-        >
-        <button id="account">Sign in</button>
+    <header class="topbar">
+      <div class="wrap topbar-inner">
+        <div class="brand">
+          <svg
+            class="brand-mark"
+            width="32"
+            height="32"
+            viewBox="0 0 32 32"
+            fill="none"
+            aria-hidden="true"
+          >
+            <rect width="32" height="32" rx="9" fill="currentColor" fill-opacity="0.12" />
+            <circle cx="16" cy="16" r="9.5" stroke="#B8F34A" stroke-width="2" />
+            <path
+              d="M11 10.5c2.8 3.2 2.8 7.8 0 11M21 10.5c-2.8 3.2-2.8 7.8 0 11"
+              stroke="#38BDF8"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span class="wordmark">Krikbuzz<span> Live</span></span>
+        </div>
+        <div class="topbar-actions">
+          <span id="status" role="status">Connecting…</span>
+          <button
+            type="button"
+            id="themeToggle"
+            class="icon-btn"
+            aria-label="Toggle color theme"
+            title="Toggle theme"
+          >
+            <svg
+              class="icon-sun"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+            </svg>
+            <svg
+              class="icon-moon"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z" />
+            </svg>
+          </button>
+          <div id="profileChip" class="profile-chip" hidden>
+            <span id="profileInitials" class="avatar"></span>
+            <span id="profileName" class="profile-name"></span>
+          </div>
+          <button type="button" id="account">Sign in</button>
+        </div>
       </div>
     </header>
-    <main class="wrap">
-      <div class="row intro">
-        <h1>Match centre</h1>
-        <span id="status" role="status">Connecting…</span>
+
+    <div id="miniScore" class="mini-score" hidden aria-hidden="true">
+      <div class="wrap mini-score-inner">
+        <span id="miniTeam" class="mini-team"></span>
+        <strong id="miniRuns" class="num">–/–</strong>
+        <span id="miniOvers" class="num"></span>
       </div>
-      <section class="hero">
-        <div class="eyebrow">
-          Mumbai &nbsp; vs &nbsp; Chennai &nbsp; / &nbsp; T10 Demo
+    </div>
+
+    <main class="wrap main-wrap">
+      <section class="hero" id="hero" aria-label="Live scoreboard">
+        <div class="hero-top">
+          <div class="matchup">
+            <span class="team-pill team-mum" id="pillMum">
+              <span class="monogram">MUM</span> Mumbai
+            </span>
+            <span class="vs">vs</span>
+            <span class="team-pill team-che" id="pillChe">
+              <span class="monogram">CHE</span> Chennai
+            </span>
+          </div>
+          <div class="hero-badges">
+            <span class="badge-muted" id="inningsBadge">T10 · Demo</span>
+            <span id="eventBanner" class="event-banner" hidden></span>
+          </div>
         </div>
-        <h2 id="team">Loading match…</h2>
-        <div class="score"><b id="score">–/–</b><span id="overs"></span></div>
-        <div id="situation" aria-live="polite"></div>
+
+        <div class="hero-main">
+          <div>
+            <h1 id="team">Loading match…</h1>
+            <div class="score">
+              <b id="score" class="num">–/–</b>
+              <span id="overs" class="num"></span>
+            </div>
+            <div id="situation" class="situation" aria-live="polite"></div>
+          </div>
+          <div class="hero-metrics num" id="heroMetrics">
+            <div class="metric">
+              <span class="metric-label">CRR</span>
+              <strong id="metricCrr">0.00</strong>
+            </div>
+            <div class="metric" id="metricSecondBox">
+              <span class="metric-label" id="metricSecondLabel">Proj. (est.)</span>
+              <strong id="metricSecondVal">–</strong>
+            </div>
+            <div class="metric" id="metricThirdBox" hidden>
+              <span class="metric-label" id="metricThirdLabel">1st Inn</span>
+              <strong id="metricThirdVal">–</strong>
+            </div>
+          </div>
+        </div>
+
         <div class="over">
-          <strong>This over</strong>
+          <strong class="over-label">This over</strong>
           <div id="recent"></div>
-          <span id="sum"></span>
+          <span id="sum" class="num"></span>
         </div>
       </section>
+
       <div class="layout">
-        <div>
-          <section class="panel predict">
-            <div class="row">
-              <h2>Predict the next over</h2>
-              <b id="next"></b>
+        <div class="primary-col">
+          <section class="panel predict" id="predictSection">
+            <div class="row panel-head">
+              <div>
+                <h2>Predict the next over</h2>
+                <p class="sub">
+                  Pick total runs before the first ball. Exact +10 pts · Adjacent +3 pts · Miss 0 pts
+                </p>
+              </div>
+              <b id="next" class="num"></b>
             </div>
-            <p>
-              Pick total runs before the first ball. Exact +10 · Adjacent +3
-            </p>
-            <div id="choices">
-              <button>0-5</button><button>6-10</button><button>11+</button>
+            <div id="choices" class="choices">
+              <button type="button">0-5</button>
+              <button type="button">6-10</button>
+              <button type="button">11+</button>
             </div>
             <div id="result" role="status"></div>
+            <div id="guestPredictHint" class="guest-hint" hidden>
+              Sign in to lock predictions and climb the live leaderboard.
+            </div>
+            <div id="recentPicks" class="recent-picks" hidden></div>
           </section>
-          <section class="panel tabs">
-            <nav aria-label="Match views">
-              <button aria-pressed="true">Live feed</button
-              ><button aria-pressed="false">Scorecard</button
-              ><button aria-pressed="false">Leaderboard</button>
+
+          <section class="panel tabs" id="matchTabsPanel">
+            <nav class="tab-nav" aria-label="Match views">
+              <button type="button" aria-pressed="true" data-tab="feedSection">
+                Live feed
+              </button>
+              <button type="button" aria-pressed="false" data-tab="card">
+                Scorecard
+              </button>
+              <button type="button" aria-pressed="false" data-tab="analytics">
+                Analytics
+              </button>
+              <button type="button" aria-pressed="false" data-tab="ranks">
+                Leaderboard
+              </button>
             </nav>
-            <div id="feed"></div>
+
+            <div id="feedSection">
+              <div class="feed-toolbar">
+                <div class="filter-group" role="group" aria-label="Filter deliveries">
+                  <button type="button" class="filter-btn active" data-filter="all">
+                    All
+                  </button>
+                  <button type="button" class="filter-btn" data-filter="boundaries">
+                    Boundaries
+                  </button>
+                  <button type="button" class="filter-btn" data-filter="wickets">
+                    Wickets
+                  </button>
+                </div>
+                <span id="feedCount" class="sub num"></span>
+              </div>
+              <div id="feed"></div>
+            </div>
+
             <div id="card" hidden></div>
+            <div id="analytics" hidden></div>
             <div id="ranks" hidden></div>
           </section>
         </div>
-        <aside>
-          <section class="panel ask">
-            <h2>✦ &nbsp;Ask the match</h2>
-            <p id="mode">Answers from this innings</p>
-            <div id="suggest">
-              <button>Top scorer?</button><button>How many sixes?</button>
+
+        <aside class="secondary-col" id="engageCol">
+          <section class="panel ask" id="askSection">
+            <div class="row panel-head">
+              <h2>Ask the match</h2>
+              <span id="mode" class="badge-muted">Current innings</span>
             </div>
-            <form id="question">
+            <div id="suggest" class="suggest-chips">
+              <button type="button">Top scorer?</button>
+              <button type="button">How many sixes?</button>
+              <button type="button">Current run rate?</button>
+              <button type="button">Target?</button>
+            </div>
+            <form id="question" class="input-form">
               <input
                 aria-label="Ask the match"
                 placeholder="Ask about this innings…"
                 maxlength="200"
                 required
-              /><button
+              />
+              <button
                 type="button"
                 id="voice"
+                class="icon-btn"
                 aria-label="Ask by voice"
                 hidden
               >
@@ -89,61 +247,141 @@
                   fill="none"
                   stroke="currentColor"
                   stroke-width="2"
+                  stroke-linecap="round"
                 >
                   <rect x="9" y="2" width="6" height="13" rx="3" />
                   <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
-                </svg></button
-              ><button aria-label="Ask">↑</button>
+                </svg>
+              </button>
+              <button type="submit" aria-label="Ask">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 19V5M5 12l7-7 7 7" />
+                </svg>
+              </button>
             </form>
-            <div id="answer" role="status"></div>
+            <div id="answer" class="answer-box" role="status"></div>
           </section>
-          <section class="panel">
-            <h2>Fan chat</h2>
-            <div id="messages" role="log"></div>
-            <form id="chat">
+
+          <section class="panel chat-panel" id="chatSection">
+            <div class="row panel-head">
+              <h2>Fan chat</h2>
+              <span id="chatCount" class="sub num">0/280</span>
+            </div>
+            <div id="messages" role="log" aria-live="polite"></div>
+            <form id="chat" class="input-form">
               <input
                 aria-label="Chat message"
                 placeholder="Cheer for your team…"
                 maxlength="280"
                 required
-              /><button aria-label="Send message">↑</button>
+              />
+              <button type="submit" aria-label="Send message">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 19V5M5 12l7-7 7 7" />
+                </svg>
+              </button>
             </form>
             <div id="notice" role="status"></div>
           </section>
-          <section id="highlights" class="panel" hidden>
+
+          <section id="highlights" class="panel highlights-panel" hidden>
             <h2>Innings wrap</h2>
-            <div></div>
+            <div class="highlights-list"></div>
           </section>
         </aside>
       </div>
     </main>
+
+    <nav class="bottom-nav" aria-label="Quick navigation">
+      <button type="button" data-jump="feedSection" class="active">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 6h16M4 12h16M4 18h10"/>
+        </svg>
+        <span>Feed</span>
+      </button>
+      <button type="button" data-jump="card">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>
+        </svg>
+        <span>Card</span>
+      </button>
+      <button type="button" data-jump="analytics">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>
+        </svg>
+        <span>Stats</span>
+      </button>
+      <button type="button" data-jump="predictSection">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>
+        </svg>
+        <span>Predict</span>
+      </button>
+      <button type="button" data-jump="chatSection">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+        <span>Chat</span>
+      </button>
+    </nav>
+
     <dialog aria-labelledby="title">
-      <button id="close" aria-label="Close">×</button>
-      <h2 id="title">Sign in</h2>
+      <div class="dialog-head">
+        <h2 id="title">Sign in</h2>
+        <button type="button" id="close" class="icon-btn" aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
       <form id="auth">
-        <label hidden
-          >Display name<input
-            name="name"
-            autocomplete="nickname"
-            maxlength="36"
-        /></label>
-        <label
-          >Email<input type="email" name="email" autocomplete="email" required
-        /></label>
-        <label
-          >Password<input
-            type="password"
-            name="password"
-            minlength="8"
-            maxlength="128"
-            placeholder="8+ characters"
-            required
-            autocomplete="current-password"
-        /></label>
+        <label hidden>
+          Display name
+          <input name="name" autocomplete="nickname" maxlength="36" placeholder="Your fan name" />
+        </label>
+        <label>
+          Email
+          <input type="email" name="email" autocomplete="email" required placeholder="you@example.com" />
+        </label>
+        <label>
+          Password
+          <div class="pw-wrap">
+            <input
+              type="password"
+              name="password"
+              minlength="8"
+              maxlength="128"
+              placeholder="8+ characters"
+              required
+              autocomplete="current-password"
+            />
+            <button type="button" id="togglePw" class="pw-toggle" aria-label="Show password">
+              Show
+            </button>
+          </div>
+        </label>
         <div role="alert" id="err"></div>
-        <button id="submit">Sign in</button>
+        <button type="submit" id="submit">Sign in</button>
       </form>
-      <button id="switch">New here? Create account</button>
+      <button type="button" id="switch" class="switch-btn">New here? Create account</button>
     </dialog>
   </body>
 </html>
