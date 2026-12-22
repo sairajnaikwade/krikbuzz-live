@@ -6,7 +6,7 @@ flowchart TD
   C -->|last seq| H[WebSocket hub]
   T[2.5 second timer] --> E[Cricket engine]
   A -->|admin only| E
-  E --> D[(SQLite WAL)]
+  E --> D[(SQLite WAL or PostgreSQL)]
   A <--> D
   D -->|committed events and replay| H
   H -->|ordered queue per socket| C
@@ -24,7 +24,7 @@ One logical match, demo. Users have unique normalized emails, salted password ha
 
 One process owns the simulator and writes. No coroutine yields between reading the prior state, committing the ball and points, and enqueueing fan events. Auth hashing runs in bounded background threads. A slow reader gets a bounded backlog of 512 messages and a 1013 close on overflow.
 
-For example, a phone saw 91 and the server has 96. The socket records 96 and registers its live queue without an intervening await. Its sender reads 92 through 96 from SQLite in order. If 97 arrives during those sends it waits in the queue. The same writer then drains live events. The client ignores repeated seq and reconnects on a gap. Chat and standings refresh separately. A commentary edit never advances the ball cursor. This provides ordered catch-up with client deduplication. On a full page load the app requests a current-innings snapshot.
+For example, a phone saw 91 and the server has 96. The socket records 96 and registers its live queue without an intervening await. Its sender reads 92 through 96 from the database in order. If 97 arrives during those sends it waits in the queue. The same writer then drains live events. The client ignores repeated seq and reconnects on a gap. Chat and standings refresh separately. A commentary edit never advances the ball cursor. This provides ordered catch-up with client deduplication. On a full page load the app requests a current-innings snapshot.
 
 ## Cricket and predictions
 
@@ -49,4 +49,8 @@ SQLite on a local disk keeps the demo simple. Synchronous writes can stall the e
 
 ## Wicket Web Push
 
-Subscription endpoints accept only HTTPS URLs for recognized browser push services and validate the encryption keys. The subscription data stays in SQLite and is excluded from match APIs and WebSocket broadcasts. A bounded queue receives wicket events after the ball is committed. One background worker sends encrypted VAPID-authenticated messages in batches of eight via the browser push service; invalid or expired endpoints are removed, and old events are skipped after 45 seconds. The service worker displays the notification and focuses or opens the match on click. Delivery is best effort and depends on permission, the browser and OS, an available push service, and stable hosting secrets.
+Subscription endpoints accept only HTTPS URLs for recognized browser push services and validate the encryption keys. The subscription data stays in the database and is excluded from match APIs and WebSocket broadcasts. A bounded queue receives wicket events after the ball is committed. One background worker sends encrypted VAPID-authenticated messages in batches of eight via the browser push service; invalid or expired endpoints are removed, and old events are skipped after 45 seconds. The service worker displays the notification and focuses or opens the match on click. Delivery is best effort and depends on permission, the browser and OS, an available push service, and stable hosting secrets.
+
+## Render Free storage
+
+The single worker uses storage.py to select external PostgreSQL via KRIK_POSTGRES_URL. Writes use explicit transactions and replay uses bounded batches. Synchronous database calls can delay fan-out over a slow network. Keep the database close to the service and measure latency on the public URL. Render sleep pauses the simulator. Restart resumes from the last committed delivery. This design still requires one active producer.

@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-A mobile-first T10 match centre for the India AI Open Full Stack Developer Build track. Mumbai bat first and Chennai chase. The players and match are simulated. A delivery arrives every 2.5 seconds, including when nobody is watching.
+A mobile-first T10 match centre for the India AI Open Full Stack Developer Build track. Mumbai bat first and Chennai chase. The players and match are simulated. A delivery arrives every 2.5 seconds, while the service is running. Render Free can sleep when idle.
 
 [Deployment and verification](DEPLOY.md) · [Architecture](ARCHITECTURE.md) · [Walkthrough practice](WALKTHROUGH.md)
 
@@ -104,3 +104,7 @@ Install the updated requirements. Run `python setup_push.py` and supply a real c
 Tests cover VAPID encryption with a mocked service, endpoint validation, opt-in, opt-out, wicket dispatch and expired subscription cleanup. Actual external browser push must be verified separately. This is best-effort delivery: stale notifications are skipped, queues are bounded, and unsupported browsers do not show the feature.
 
 Developer's local live moderation run passed model-origin approval, model-origin rejection (422), 429 rate limiting, WebSocket reception and blocked-content absence. Codex assisted with the push implementation and automated tests; browser push delivery remains to be verified.
+
+## Render Free deployment
+
+See [DEPLOY.md](DEPLOY.md) for external PostgreSQL setup and cold-start limitations. Local development uses SQLite by default. Codex assisted with the PostgreSQL adapter and free Blueprint.

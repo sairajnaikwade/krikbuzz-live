@@ -6,6 +6,7 @@ import json
 import os
 import secrets
 import sqlite3
+import storage
 import time
 from pathlib import Path
 from typing import Literal
@@ -28,8 +29,7 @@ from cricket import start, deliver, points, TEAMS, OVERS
 
 def open_db():
     global db
-    db = sqlite3.connect(os.getenv("DB_PATH", "match.sqlite"))
-    db.row_factory = sqlite3.Row
+    db = storage.connect()
     db.executescript("""
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
@@ -121,7 +121,7 @@ async def summarize(innings):
     lines = [f["score"], f["top"], f[label or "sixes"]]
     with db:
         db.execute(
-            "INSERT OR REPLACE INTO highlights VALUES (?,?)",
+            "INSERT INTO highlights VALUES (?,?) ON CONFLICT(innings) DO UPDATE SET lines=excluded.lines",
             (innings, json.dumps(lines)),
         )
     broadcast(dict(type="summary", innings=innings, lines=lines))
@@ -234,7 +234,7 @@ async def lifespan(app):
         with db:
             db.execute(
                 """INSERT INTO users(email,name,salt,pw,role) VALUES (?,'Admin',?,?,'admin')
-                ON CONFLICT(email) DO UPDATE SET salt=excluded.salt,pw=excluded.pw WHERE role='admin'""",
+                ON CONFLICT(email) DO UPDATE SET salt=excluded.salt,pw=excluded.pw WHERE users.role='admin'""",
                 (email, salt, pw),
             )
         if one("SELECT role FROM users WHERE email=?", email)[0] != "admin":
@@ -375,7 +375,7 @@ async def signup(body: Signup, request: Request):
                 "INSERT INTO users(email,name,salt,pw,role) VALUES (?,?,?,?,'fan')",
                 (email, body.name.strip(), salt, pw),
             )
-    except sqlite3.IntegrityError:
+    except (sqlite3.IntegrityError, storage.psycopg.errors.UniqueViolation):
         raise HTTPException(409, "Email already registered.")
     return session(email)
 
@@ -465,15 +465,19 @@ async def balls(since: int = Query(0, ge=0, le=2**63 - 1)):
 
     def stream():
         # Separate read connection for large catch-ups.
-        with closing(sqlite3.connect(os.getenv("DB_PATH", "match.sqlite"))) as reader:
+        with closing(storage.connect()) as reader:
             yield '{"balls":['
             first = True
-            rows = reader.execute(
-                "SELECT event FROM balls WHERE seq>? AND seq<=? ORDER BY seq",
-                (since, end),
-            )
-            while batch := rows.fetchmany(256):
-                yield ("" if first else ",") + ",".join(r[0] for r in batch)
+            cursor = since
+            while cursor < end:
+                batch = reader.execute(
+                    "SELECT seq,event FROM balls WHERE seq>? AND seq<=? ORDER BY seq LIMIT 256",
+                    (cursor, end),
+                ).fetchall()
+                if not batch:
+                    break
+                yield ("" if first else ",") + ",".join(r[1] for r in batch)
+                cursor = batch[-1][0]
                 first = False
             yield "]}"
 
@@ -499,7 +503,7 @@ async def predict(p: Pick, u=Depends(user)):
                 "INSERT INTO picks VALUES (?,?,?,?,NULL)",
                 (u["id"], p.innings, p.over, p.bucket),
             )
-    except sqlite3.IntegrityError:
+    except (sqlite3.IntegrityError, storage.psycopg.errors.UniqueViolation):
         raise HTTPException(409, "You already picked this over.")
     return p
 
@@ -567,9 +571,9 @@ async def chat(body: Chat, u=Depends(user)):
         )
     with db:
         key = db.execute(
-            "INSERT INTO chat(uid,text,ts) VALUES (?,?,?)",
+            "INSERT INTO chat(uid,text,ts) VALUES (?,?,?) RETURNING id",
             (u["id"], body.text, time.time()),
-        ).lastrowid
+        ).fetchone()[0]
     event = dict(
         type="chat", name=u["name"], text=body.text, id=key, moderationSource=source
     )

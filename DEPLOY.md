@@ -1,14 +1,14 @@
 # Deploy and verify
 
-## Render Blueprint
+## Render Free with external PostgreSQL
 
-This option uses a paid web service and persistent disk. Review the displayed recurring charges and model pricing before approval. No purchase is needed to run locally.
+This is a demo deployment. Render Free can sleep after 15 minutes without inbound traffic. Simulation pauses during sleep and cold starts can delay the first request. It cannot guarantee continuous delivery through January 31. Do not attach a paid disk. Render's free database expires after 30 days, too early if created on December 22.
 
-1. Open [Render Dashboard](https://dashboard.render.com/) and choose New → Blueprint. Connect GitHub and select sairajnaikwade/krikbuzz-live on main. Render reads [render.yaml](render.yaml). Review the Singapore region, single Starter instance, 5 GB disk at /var/data and health path /api/health. Keep one worker.
-2. Set ADMIN_EMAIL to a private unused test address and ADMIN_PASSWORD to a unique password of 16–128 characters. Sign in with those only for admin testing. Do not put them in the repo, issue tracker, screenshots or submission.
-3. For NVIDIA NIM, set AI_URL to https://integrate.api.nvidia.com/v1/chat/completions and AI_MODEL to nvidia/nemotron-3-nano-30b-a3b if available to your account. Put a working API key in AI_KEY. Alternatively set all three for another compatible chat completions provider that accepts max_tokens and temperature. Check quota and spending controls first. AI_MAX_RPM defaults to 30, with at most half allocated to background tasks. Set it to fit the actual account quota. The coding assistant and app may share provider limits, so avoid simultaneous heavy usage. Local-only mode does not satisfy the AI requirement.
-4. Review the full cost and apply only if acceptable. Watch the build and startup logs. Copy the service HTTPS root, not the dashboard URL. Do not use a static host or ephemeral disk. If already using a persistent Linux server, run the README install steps with the same environment variables, a process supervisor and an HTTPS reverse proxy forwarding WebSocket upgrades.
-5. Open the root in an incognito window. There must be no hosting login. Validate /api/health and observe increasing sequence numbers on /api/matches. Check the dashboard logs if the service is unhealthy. Verify actual AI commentary with the script below. The AI enabled label alone only confirms variables are set.
+1. Create an empty external PostgreSQL database on a free plan, preferably near Singapore. Check the free storage and compute limits first. At 2.5 seconds per delivery a continuously running app produces 34,560 rows per day. Monitor usage throughout evaluation. Copy the provider's TLS connection URI privately. Keep production credentials out of local tests.
+2. Open [Render Dashboard](https://dashboard.render.com/) and choose New → Blueprint. Connect sairajnaikwade/krikbuzz-live on main. Review [render.yaml](render.yaml). Expect one Free web service in Singapore, one worker, no disk and no paid resources. Stop if a charge is shown.
+3. Set KRIK_POSTGRES_URL to the external PostgreSQL URI including sslmode=require or stronger. REQUIRE_POSTGRES=1 prevents accidental SQLite fallback. Tables initialize automatically. Existing local SQLite data is not copied.
+4. Set ADMIN_EMAIL and ADMIN_PASSWORD to private, unique credentials. Copy AI_URL, AI_MODEL, AI_KEY, PUSH_PRIVATE_KEY and PUSH_SUBJECT from your working local .env into Render's secret fields. Keep the same push key across redeploys. Never paste credentials in chat. Re-enable notifications on the public origin.
+5. Apply the Blueprint. Open the assigned HTTPS URL in incognito. Confirm /api/health returns status ok and /api/matches shows advancing sequences. Run acceptance checks below. Verify a new fan can sign back in after restart and the ball sequence continues. Test after idle time as well as warm. Never run unit tests against the production database.
 
 References for [Blueprint fields](https://render.com/docs/blueprint-spec), [persistent storage](https://render.com/docs/disks) and [WebSockets](https://render.com/docs/websocket).
 
