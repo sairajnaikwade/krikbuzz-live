@@ -7,6 +7,7 @@ import os
 import secrets
 import sqlite3
 import storage
+import ball_store
 import time
 from pathlib import Path
 from typing import Literal
@@ -69,12 +70,12 @@ def one(sql, *args):
 
 def latest():
     row = one("SELECT * FROM balls ORDER BY seq DESC LIMIT 1")
-    return (row["seq"], json.loads(row["state"])) if row else (0, start())
+    return (row["seq"], ball_store.state(row["state"])) if row else (0, start())
 
 
 def history(innings):
     return [
-        json.loads(r[0])
+        ball_store.event(r[0])
         for r in db.execute(
             "SELECT event FROM balls WHERE innings=? ORDER BY seq", (innings,)
         )
@@ -109,7 +110,7 @@ async def enrich(b):
         updated = dict(b, commentary=line, ai=True)
         with db:
             db.execute(
-                "UPDATE balls SET event=? WHERE seq=?", (json.dumps(updated), b["seq"])
+                "UPDATE balls SET event=? WHERE seq=?", (ball_store.save_event(updated), b["seq"])
             )
         for event in reversed(recent_events):
             if event["seq"] == b["seq"]:
@@ -186,7 +187,7 @@ def tick():
     with db:
         db.execute(
             "INSERT INTO balls VALUES (?,?,?,?)",
-            (seq + 1, b["innings"], json.dumps(b), json.dumps(state)),
+            (seq + 1, b["innings"], ball_store.save_event(b), ball_store.save_state(state)),
         )
         if b["overEnded"]:
             for pick in db.execute(
@@ -428,7 +429,7 @@ async def clock():
 @app.get("/api/health")
 async def health():
     last = one("SELECT event FROM balls ORDER BY seq DESC LIMIT 1")
-    if not last or time.time() * 1000 - json.loads(last[0])["ts"] > 12000:
+    if not last or time.time() * 1000 - ball_store.event(last[0])["ts"] > 12000:
         raise HTTPException(503, "Simulator stalled")
     return {"status": "ok"}
 
@@ -443,7 +444,7 @@ def next_pick(b):
 @app.get("/api/matches")
 async def matches():
     seq, s = latest()
-    b = json.loads(one("SELECT event FROM balls WHERE seq=?", seq)[0])
+    b = ball_store.event(one("SELECT event FROM balls WHERE seq=?", seq)[0])
     return {
         "matches": [
             dict(
@@ -498,7 +499,7 @@ async def balls(since: int = Query(0, ge=0, le=2**63 - 1)):
                 ).fetchall()
                 if not batch:
                     break
-                yield ("" if first else ",") + ",".join(r[1] for r in batch)
+                yield ("" if first else ",") + ",".join(json.dumps(ball_store.event(r[1])) for r in batch)
                 cursor = batch[-1][0]
                 first = False
             yield "]}"
@@ -516,7 +517,7 @@ async def manual(u=Depends(user)):
 
 @app.post(base + "/predictions")
 async def predict(p: Pick, u=Depends(user)):
-    b = json.loads(one("SELECT event FROM balls ORDER BY seq DESC LIMIT 1")[0])
+    b = ball_store.event(one("SELECT event FROM balls ORDER BY seq DESC LIMIT 1")[0])
     if next_pick(b) != dict(innings=p.innings, over=p.over):
         raise HTTPException(409, "Over locked. Pick the upcoming over.")
     try:
@@ -645,7 +646,7 @@ async def socket(
                 if not rows:
                     break
                 for cursor, event in rows:
-                    await ws.send_text(event)
+                    await ws.send_json(ball_store.event(event))
                 await asyncio.sleep(0)
             while True:
                 item = await queue.get()

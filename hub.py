@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+import ball_store
 import relay
 import server
 
@@ -26,7 +27,7 @@ def recover():
         "SELECT event FROM balls WHERE seq>? ORDER BY seq LIMIT 256", (cursor,)
     )
     for row in rows:
-        accept_ball(json.loads(row[0]))
+        accept_ball(ball_store.event(row[0]))
 
 
 def receive(event):
@@ -58,7 +59,7 @@ async def listen(redis, ready):
                     row = server.one("SELECT event FROM balls ORDER BY seq DESC LIMIT 1")
                     if not row:
                         raise RuntimeError("Start server:app before the secondary hub")
-                    server.recent_events.append(json.loads(row[0]))
+                    server.recent_events.append(ball_store.event(row[0]))
                 recover()
                 ready.set()
                 while True:

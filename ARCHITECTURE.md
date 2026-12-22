@@ -64,3 +64,16 @@ The single worker uses storage.py to select external PostgreSQL via KRIK_POSTGRE
 The primary commits and queues locally before an independent publisher sends events to Redis. The secondary subscribes before reading the SQL watermark. It ignores duplicate balls, reads gaps in batches of 256 and checks SQL on a stale feed or broker reconnect. Each hub performs its own ordered per-socket replay. Only the primary runs the simulator, account routes, chat moderation, prediction settlement and push worker.
 
 The publisher queue is bounded. On overflow or broker loss, secondary delivery can lag. Durable ball history allows catch-up. Transient chat, commentary and leaderboard updates may require a snapshot refresh. This is horizontal socket fan-out, with no automatic producer failover. Keep the primary at one worker. The default deployment leaves Redis off.
+
+## Storage budget and compatibility
+
+Every delivery retains its sequence, innings, event and engine state. Version 1 stores JSON arrays with fixed field order to avoid repeating keys. Unknown field sets use full JSON objects. HTTP, WebSocket and Redis messages still use named fields. No retention cutoff or bulk rewrite is required.
+
+Deploy compatible readers to every process first. Then set KRIK_COMPACT=1 on the primary to enable compact writes. Unset it to resume legacy writes. Keep the compatible readers even after disabling compact writes. Older releases cannot decode arrays.
+
+A local PostgreSQL 16 sample of 20,000 generated deliveries with initial commentary used 14,704,640 bytes with legacy encoding and 6,316,032 bytes with compact encoding, including both indexes. Actual use varies with updates, vacuum, other tables and provider overhead. Monitor Aiven storage. Inspect without exposing rows using:
+
+```sql
+SELECT pg_size_pretty(pg_database_size(current_database())) AS database_size,
+       pg_size_pretty(pg_total_relation_size('balls')) AS balls_with_indexes;
+```
