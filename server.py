@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS highlights(innings INTEGER PRIMARY KEY,lines TEXT);
 
 
 clients = {}
+# Single producer, contiguous committed events only. Older replay uses SQL.
+recent_events = deque(maxlen=256)
 tasks = set()
 push_queue = None
 limits: dict[tuple, deque] = {}
@@ -106,6 +108,10 @@ async def enrich(b):
             db.execute(
                 "UPDATE balls SET event=? WHERE seq=?", (json.dumps(updated), b["seq"])
             )
+        for event in reversed(recent_events):
+            if event["seq"] == b["seq"]:
+                event.update(updated)
+                break
         broadcast(dict(type="commentary", seq=b["seq"], commentary=line))
 
 
@@ -199,6 +205,7 @@ def tick():
                 "DELETE FROM picks WHERE innings=? AND over>? AND points IS NULL",
                 (b["innings"], b["over"]),
             )
+    recent_events.append(b.copy())
     broadcast(b)
     if b["wicket"] and push_queue is not None and not push_queue.full():
         push_queue.put_nowait(b)
@@ -226,6 +233,7 @@ def digest(password, salt):
 async def lifespan(app):
     global push_queue
     open_db()
+    recent_events.clear()
     push_queue = None
     if os.getenv("ADMIN_PASSWORD") and os.getenv("ADMIN_EMAIL"):
         email = os.environ["ADMIN_EMAIL"].lower()
@@ -401,6 +409,12 @@ async def logout(auth=Depends(bearer), u=Depends(user)):
             "DELETE FROM sessions WHERE token=?", (token_hash(auth.credentials),)
         )
     return {"ok": True}
+
+
+@app.get("/api/time")
+async def clock():
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"ms": time.time_ns() / 1e6}, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/health")
@@ -595,14 +609,23 @@ async def socket(
     ws: WebSocket, matchId: str, since: int = Query(0, ge=0, le=2**63 - 1)
 ):
     await ws.accept()
-    end = latest()[0]
+    end = recent_events[-1]["seq"] if recent_events else latest()[0]
     if matchId != "demo" or since > end:
         return await close_ws(ws, code=1008)
     queue = clients[ws] = asyncio.Queue(512)
 
+    # Capture a stable slice before any await, so simultaneous reconnects
+    # do not each block the event loop on a remote PostgreSQL query.
+    cached = ()
+    if since < end and recent_events and since >= recent_events[0]["seq"] - 1:
+        cached = tuple(e for e in recent_events if e["seq"] > since)
+
     async def sender():
         cursor = since
         try:
+            for event in cached:
+                await ws.send_json(event)
+                cursor = event["seq"]
             while cursor < end:
                 rows = db.execute(
                     "SELECT seq,event FROM balls WHERE seq>? AND seq<=? ORDER BY seq LIMIT 128",

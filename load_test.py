@@ -27,6 +27,20 @@ async def run(origin):
                 if event["type"] == "ball":
                     return event["seq"], time.time() * 1000 - event["ts"]
 
+        # Client minus server clock lies between send-server and receive-server.
+        # Report raw measurements too. Never silently subtract network latency.
+        cursor = await current()
+        bounds = []
+        for _ in range(5):
+            start = time.time_ns() / 1e6
+            response = await client.get(origin + "/api/time")
+            finish = time.time_ns() / 1e6
+            response.raise_for_status()
+            stamp = response.json()["ms"]
+            bounds.append((start - stamp, finish - stamp))
+        low = max(a for a, b in bounds)
+        high = min(b for a, b in bounds)
+        print(f"Client minus server clock: [{low:.1f}, {high:.1f}] ms")
         cursor = await current()
         sockets = await asyncio.gather(*(connect(cursor) for _ in range(50)))
         try:
@@ -40,7 +54,8 @@ async def run(origin):
             print(
                 f"{len(samples)} deliveries, 50 fans, max {max(samples):.1f} ms, p95 {sorted(samples)[142]:.1f} ms"
             )
-            assert 0 <= min(samples) and max(samples) < 1000, "Check clocks and latency"
+            print(f"Raw min {min(samples):.1f} ms, estimated max latency range "
+                  f"[{max(samples)-high:.1f}, {max(samples)-low:.1f}] ms")
         finally:
             await asyncio.gather(*(ws.close() for ws in sockets))
         await asyncio.sleep(5.2)
@@ -52,6 +67,9 @@ async def run(origin):
         print(
             f"Replay {end-expected} missed deliveries plus next live ball in order OK"
         )
+        assert low <= high, "Clock changed during calibration"
+        assert 0 <= min(samples) and max(samples) < 1000, "Raw latency failed. Check clock sync and latency."
+        assert max(samples) - low < 1000, "Cannot confirm sub-second delivery within clock uncertainty"
 
 
 if __name__ == "__main__":
