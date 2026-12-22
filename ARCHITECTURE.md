@@ -10,6 +10,10 @@ flowchart TD
   A <--> D
   D -->|committed events and replay| H
   H -->|ordered queue per socket| C
+  H -->|optional publish| R[Redis Pub/Sub]
+  R --> S[Secondary WebSocket hub]
+  D -->|gap recovery| S
+  S --> C
   E -->|background task| L[AI adapter]
   A -->|ask and moderate| L
   L -->|validated commentary| D
@@ -42,7 +46,7 @@ Ask snapshots one innings before calling the model. The model can select an inte
 
 At 100,000 fans a single worker's socket memory, network egress and JSON encoding are likely bottlenecks. At 500 bytes per ball the raw payload alone is about 50 MB per broadcast before TLS and commentary. A second worker today would create two timers and split the fan queues and rate limits.
 
-To scale, use a fenced single producer, partitioned PostgreSQL events and a transactional outbox, Redis pub/sub for live distribution, shared limits, and multiple stateless socket hubs. Subscribe before reading the replay watermark and discard duplicate seq. Recover pub/sub gaps from durable storage. Serialize each ball once per hub, isolate slow sockets, batch leaderboard writes and load-test reconnection storms. These are proposed changes.
+To scale, use a fenced single producer, partitioned PostgreSQL events and a transactional outbox, Redis pub/sub for live distribution, shared limits, and multiple stateless socket hubs. Subscribe before reading the replay watermark and discard duplicate seq. Recover pub/sub gaps from durable storage. Serialize each ball once per hub, isolate slow sockets, batch leaderboard writes and load-test reconnection storms. The outbox, fencing, partitioning and shared limits remain proposed changes.
 
 SQLite on a local disk keeps the demo simple. Synchronous writes can stall the event loop under disk pressure. At 2.5 seconds per ball there are 34,560 rows per day. Monitor disk growth, provider quota and simulator health, keep backups, and avoid repeatedly loading from seq 0. The in-memory limits reset on restart. Session storage is accessible to same-origin scripts, so user-provided strings render as text and no remote scripts are loaded.
 
@@ -54,3 +58,9 @@ Subscription endpoints accept only HTTPS URLs for recognized browser push servic
 ## Render Free storage
 
 The single worker uses storage.py to select external PostgreSQL via KRIK_POSTGRES_URL. Writes use explicit transactions and replay uses bounded batches. Synchronous database calls can delay fan-out over a slow network. Keep the database close to the service and measure latency on the public URL. Render sleep pauses the simulator. Restart resumes from the last committed delivery. This design still requires one active producer.
+
+## Two-process WebSocket mode
+
+The primary commits and queues locally before an independent publisher sends events to Redis. The secondary subscribes before reading the SQL watermark. It ignores duplicate balls, reads gaps in batches of 256 and checks SQL on a stale feed or broker reconnect. Each hub performs its own ordered per-socket replay. Only the primary runs the simulator, account routes, chat moderation, prediction settlement and push worker.
+
+The publisher queue is bounded. On overflow or broker loss, secondary delivery can lag. Durable ball history allows catch-up. Transient chat, commentary and leaderboard updates may require a snapshot refresh. This is horizontal socket fan-out, with no automatic producer failover. Keep the primary at one worker. The default deployment leaves Redis off.

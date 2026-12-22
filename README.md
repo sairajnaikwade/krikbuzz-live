@@ -44,7 +44,8 @@ Open http://127.0.0.1:8000. The app creates match.sqlite on first start. For AI 
 | M7 | Responsive views, semantic controls, keyboard focus, connection states and status regions |
 | G2 | Three highlights after each innings. Model selects a third fact when available |
 | Bonus | Service worker and saved scorecard after an online visit. Voice input where browser speech recognition and microphone access work. Opt-in wicket Web Push when configured and the browser has permission |
-| Outside this build | Multi-instance Redis fan-out (G1), multiple simultaneous matches |
+| Optional G1 | Two socket hubs via Redis Pub/Sub (local setup below) |
+| Outside this build | Multiple simultaneous matches |
 
 ## Contract
 
@@ -108,3 +109,19 @@ Developer's local live moderation run passed model-origin approval, model-origin
 ## Render Free deployment
 
 See [DEPLOY.md](DEPLOY.md) for external PostgreSQL setup and cold-start limitations. Local development uses SQLite by default. Codex assisted with the PostgreSQL adapter and free Blueprint.
+
+## Optional two-hub demo (G1)
+
+Use two separate processes, a dedicated Redis broker and a shared database. Start on a disposable local database, never a production database for tests. Install dependencies in the active virtual environment:
+
+```sh
+python -m pip install -r requirements.txt -r requirements-redis.txt
+```
+
+In both PowerShell terminals set `$env:KRIK_REDIS_URL="redis://127.0.0.1:6379/0"` for a running local Redis. Use the same working directory and DB_PATH for local SQLite or the same KRIK_POSTGRES_URL for PostgreSQL. For hosted Redis use a private, authenticated TLS connection (rediss://). Use a dedicated broker because Pub/Sub channels span Redis database numbers.
+
+1. Start the only producer with `python -m uvicorn server:app --port 8000 --workers 1`.
+2. After the first delivery, start the secondary with `python -m uvicorn hub:app --port 8001 --workers 1`. This instance serves only /ws and /api/health.
+3. In another terminal run `python verify_hubs.py http://127.0.0.1:8000 http://127.0.0.1:8001`. It compares replay and four new deliveries on both sockets. Run load_test.py separately for latency.
+
+The default Render Blueprint still runs one process. To enable two hubs, install the optional dependencies on both, configure both URLs privately, and route only WebSocket traffic to both hubs. Keep HTTP writes on the primary. No extra cloud resources are provisioned by this change.

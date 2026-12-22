@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS highlights(innings INTEGER PRIMARY KEY,lines TEXT);
 """)
 
 
+relay_queue = None
 clients = {}
 # Single producer, contiguous committed events only. Older replay uses SQL.
 recent_events = deque(maxlen=256)
@@ -86,6 +87,8 @@ async def close_ws(ws, code=1000):
 
 
 def broadcast(event):
+    if relay_queue is not None and not relay_queue.full():
+        relay_queue.put_nowait(event)
     for ws, queue in list(clients.items()):
         if queue.full():
             clients.pop(ws, None)
@@ -231,7 +234,7 @@ def digest(password, salt):
 
 @asynccontextmanager
 async def lifespan(app):
-    global push_queue
+    global push_queue, relay_queue
     open_db()
     recent_events.clear()
     push_queue = None
@@ -250,6 +253,10 @@ async def lifespan(app):
     if push_alerts.public_key():
         push_queue = asyncio.Queue(maxsize=32)
         spawn(wicket_worker())
+    if os.getenv("KRIK_REDIS_URL"):
+        import relay
+        relay_queue = asyncio.Queue(256)
+        spawn(relay.publish(relay_queue))
     tick()
     spawn(simulate())
     try:
@@ -270,6 +277,7 @@ async def lifespan(app):
                         *(close_ws(ws, code=1001) for ws in sockets),
                         return_exceptions=True,
                     )
+        relay_queue = None
         push_queue = None
         limits.clear()
         limit_windows.clear()
@@ -610,6 +618,9 @@ async def socket(
 ):
     await ws.accept()
     end = recent_events[-1]["seq"] if recent_events else latest()[0]
+    if since > end and recent_events:
+        # A secondary can lag the HTTP snapshot by one Redis message.
+        end = latest()[0]
     if matchId != "demo" or since > end:
         return await close_ws(ws, code=1008)
     queue = clients[ws] = asyncio.Queue(512)
@@ -617,7 +628,7 @@ async def socket(
     # Capture a stable slice before any await, so simultaneous reconnects
     # do not each block the event loop on a remote PostgreSQL query.
     cached = ()
-    if since < end and recent_events and since >= recent_events[0]["seq"] - 1:
+    if since < end and recent_events and end == recent_events[-1]["seq"] and since >= recent_events[0]["seq"] - 1:
         cached = tuple(e for e in recent_events if e["seq"] > since)
 
     async def sender():
@@ -637,7 +648,10 @@ async def socket(
                     await ws.send_text(event)
                 await asyncio.sleep(0)
             while True:
-                await ws.send_json(await queue.get())
+                item = await queue.get()
+                if item["type"] == "ball" and item["seq"] <= end:
+                    continue
+                await ws.send_json(item)
         except (WebSocketDisconnect, RuntimeError, OSError):
             clients.pop(ws, None)
             await close_ws(ws, code=1001)
