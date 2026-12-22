@@ -25,7 +25,7 @@ from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field, ConfigDict
 import ai
 import push_alerts
-from cricket import start, deliver, points, TEAMS, OVERS
+from cricket import start, deliver, points as points_for_bucket, BUCKETS, TEAMS, OVERS
 
 
 def open_db():
@@ -105,8 +105,14 @@ def leaders():
 
 
 async def enrich(b):
-    line, used = await ai.commentary(b)
-    if used:
+    # An unavailable provider must never delay the next delivery. A later
+    # attempt can reuse a validated template obtained for another delivery.
+    for delay in (0, 12, 55, 250):
+        if delay:
+            await asyncio.sleep(delay)
+        line, used = await ai.commentary(b)
+        if not used:
+            continue
         updated = dict(b, commentary=line, ai=True)
         with db:
             db.execute(
@@ -117,6 +123,7 @@ async def enrich(b):
                 event.update(updated)
                 break
         broadcast(dict(type="commentary", seq=b["seq"], commentary=line))
+        return
 
 
 async def summarize(innings):
@@ -184,25 +191,23 @@ def tick():
         commentary=list(ai.lines(b).values())[seq % 3],
         ai=False,
     )
+    cached = ai.cached_commentary(b)
+    if cached:
+        b.update(commentary=cached, ai=True)
     with db:
         db.execute(
             "INSERT INTO balls VALUES (?,?,?,?)",
             (seq + 1, b["innings"], ball_store.save_event(b), ball_store.save_state(state)),
         )
         if b["overEnded"]:
-            for pick in db.execute(
-                "SELECT uid,bucket FROM picks WHERE innings=? AND over=?",
-                (b["innings"], b["over"]),
-            ).fetchall():
-                db.execute(
-                    "UPDATE picks SET points=? WHERE uid=? AND innings=? AND over=?",
-                    (
-                        points(pick["bucket"], b["overRuns"]),
-                        pick["uid"],
-                        b["innings"],
-                        b["over"],
-                    ),
-                )
+            # One SQL round trip regardless of fan count.
+            scores = [points_for_bucket(choice, b["overRuns"]) for choice in BUCKETS]
+            db.execute(
+                """UPDATE picks SET points=CASE bucket
+                   WHEN '0-5' THEN ? WHEN '6-10' THEN ? ELSE ? END
+                   WHERE innings=? AND over=? AND points IS NULL""",
+                (*scores, b["innings"], b["over"]),
+            )
         if b["ended"]:
             # A successful chase or all-out can cancel a future over.
             db.execute(
@@ -217,13 +222,18 @@ def tick():
         broadcast(dict(type="leaderboard", leaderboard=leaders()))
     if b["ended"]:
         spawn(summarize(b["innings"]))
-    spawn(enrich(b))
+    if not cached and ai.KEY and ai.MODEL:
+        spawn(enrich(b))
     return b
 
 
 async def simulate():
+    # Measure from tick start, so SQL time does not accumulate every over.
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + 2.5
     while True:
-        await asyncio.sleep(2.5)
+        await asyncio.sleep(max(0, deadline - clock()))
+        deadline = clock() + 2.5
         tick()
 
 

@@ -176,6 +176,15 @@ def valid_phrase(template):
     ) and any(w in words for w in ("DUEL", "SCORE", "OVER"))
 
 
+def cached_commentary(b):
+    if not KEY or not MODEL:
+        return None
+    saved, template = phrases.get((b["code"], b["ended"]), (0, None))
+    if not template or time.monotonic() - saved > 3600:
+        return None
+    return render_commentary(b, template)
+
+
 async def commentary(b):
     if not KEY or not MODEL:
         return b["commentary"], False
@@ -197,6 +206,10 @@ async def commentary(b):
         if not valid_phrase(template):
             return b["commentary"], False
         phrases[key] = (time.monotonic(), template)
+    return render_commentary(b, template), True
+
+
+def render_commentary(b, template):
     duel, event = lines(b)["duel"].split(" — ")
     values = dict(
         DUEL=duel,
@@ -206,7 +219,7 @@ async def commentary(b):
     )
     for slot, value in values.items():
         template = template.replace(slot, value)
-    return template[0].upper() + template[1:], True
+    return template[0].upper() + template[1:]
 
 
 async def moderate_details(message):

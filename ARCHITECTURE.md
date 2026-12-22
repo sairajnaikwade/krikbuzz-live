@@ -38,7 +38,7 @@ Odd innings start a new game. Even innings chase the previous total plus one. Th
 
 ## AI boundaries
 
-The ball commits with a factual local line. An asynchronous task asks for a template containing EVENT and one or more of DUEL, SCORE and OVER. Whitelisted words and slot names prevent the model introducing player names and numeric totals. Valid wording is cached for one hour by outcome and innings-end flag. Code inserts only that ball's values, saves the line and sends a commentary edit. Invalid responses leave the original line. A template may still be awkward. A model request never holds up the simulator. A per-process rolling request budget leaves headroom for interactive requests. The NVIDIA Nemotron adapter disables thinking for short responses. Ask reports its actual source along with the event sequence.
+On a cache miss, the ball commits with a factual local line. An asynchronous task asks for a template containing EVENT and one or more of DUEL, SCORE and OVER. Whitelisted words and slot names prevent the model introducing player names and numeric totals. Valid wording is cached for one hour by outcome and innings-end flag. Code inserts only that ball's values, saves the line and sends a commentary edit. Invalid responses leave the original line. A template may still be awkward. A model request never holds up the simulator. A per-process rolling request budget leaves headroom for interactive requests. The NVIDIA Nemotron adapter disables thinking for short responses. Ask reports its actual source along with the event sequence.
 
 Ask snapshots one innings before calling the model. The model can select an intent, including unknown. The application generates every answer from stored batting runs and delivery facts. A model can misclassify a question, but its prose and numbers never enter an answer. Explicit abuse is rejected locally. The configured moderator must return allow before anything else is published. An outage returns 503 for unchecked messages. Without configuration the weaker local filter runs alone.
 
@@ -77,3 +77,9 @@ A local PostgreSQL 16 sample of 20,000 generated deliveries with initial comment
 SELECT pg_size_pretty(pg_database_size(current_database())) AS database_size,
        pg_size_pretty(pg_total_relation_size('balls')) AS balls_with_indexes;
 ```
+
+### Timing and commentary recovery
+
+The simulator schedules each next tick from the previous tick start on a monotonic clock. A 400 ms database operation leaves approximately 2.1 seconds to wait. Settlement uses one SQL UPDATE for all three buckets per over. Scheduling cannot prevent pauses during hosting sleep, restart or long synchronous database operations.
+
+A fresh, validated model template is filled with the current ball's facts before the initial broadcast. A cache miss sends a factual fallback immediately and starts generation outside the scoring path. After unsuccessful attempts, retries wait 12, 55 and 250 seconds under the existing provider budget. A successful edit keeps the same sequence. Retries are in memory, so a restart or prolonged outage can leave the fallback in history.
