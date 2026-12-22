@@ -2,7 +2,7 @@
 
 A mobile-first T10 match centre for the India AI Open Full Stack Developer Build track. Mumbai bat first and Chennai chase. The players and match are simulated. A delivery is scheduled every 2.5 seconds while the service is running. Render Free can sleep when idle.
 
-[Deployment and verification](DEPLOY.md) · [Architecture](ARCHITECTURE.md) · [Walkthrough practice](WALKTHROUGH.md)
+[Deployment and verification](DEPLOY.md) · [Architecture](ARCHITECTURE.md)
 
 ## [Open the live match](https://krikbuzz-live-qgou.onrender.com)
 
