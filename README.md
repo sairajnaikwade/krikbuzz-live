@@ -1,8 +1,24 @@
 # Krikbuzz Live
 
-A mobile-first T10 match centre for the India AI Open Full Stack Developer Build track. Mumbai bat first and Chennai chase. The players and match are simulated. A delivery arrives every 2.5 seconds, while the service is running. Render Free can sleep when idle.
+A mobile-first T10 match centre for the India AI Open Full Stack Developer Build track. Mumbai bat first and Chennai chase. The players and match are simulated. A delivery is scheduled every 2.5 seconds while the service is running. Render Free can sleep when idle.
 
 [Deployment and verification](DEPLOY.md) · [Architecture](ARCHITECTURE.md) · [Walkthrough practice](WALKTHROUGH.md)
+
+## [Open the live match](https://krikbuzz-live-qgou.onrender.com)
+
+Start as a guest. Sign up to predict the next over or join chat. Render Free may pause the simulator while idle. The public deployment uses a single worker and external PostgreSQL. Redis fan-out has been tested locally with two processes.
+
+### Verification on 22 December 2026
+
+| Check | Observed result |
+| --- | --- |
+| Public WebSockets | 50 clients × 3 live balls, 150 received. Maximum 330.3 ms, p95 299.3 ms in one warm run. Two missed deliveries replayed in order before the next live ball. |
+| Predictions | Duplicate and late entries returned 409. A 10-run over yielded 10 points, matching history and both HTTP and socket standings. |
+| AI and chat | Live commentary and model-assisted top-scorer answer. Friendly chat delivered, model-blocked message returned 422, rate limit returned 429. |
+| Browser checks | Developer reported successful wicket notifications, offline scorecard reload and voice input on the public site. Browser permissions and speech support vary. |
+| Storage | Developer confirmed mixed legacy and compact records in Aiven. Local tests passed 34/34 with each write mode. |
+
+These results are samples. They do not establish continuous uptime or sustained peak capacity.
 
 ## Run locally
 
@@ -81,15 +97,17 @@ Unit and contract tests use a disposable database and mock provider responses. T
 
 ## AI usage log
 
-21 December 2026 · OpenAI Codex assisted with implementation of the simulator, API, interface, constrained AI adapter, testing, debugging and documentation. Browser testing identified a GET request body bug during prediction refresh. Contract tests exposed a connection lifecycle issue and an incorrect expectation about strike rotation. These were corrected and retested. Production model calls require operator credentials. Update this log with subsequent tools, review and changes.
+22 December 2026 · Codex assisted with the PostgreSQL adapter, Redis fan-out, clock diagnostics, prediction checks, compact storage and verification notes. The developer configured Render and Aiven and ran the public checks. Antigravity assisted with regression tests and the interface. NVIDIA Nemotron via a coding assistant helped review architecture and potential issues.
+
+21 December 2026 · OpenAI Codex assisted with implementation of the simulator, API, interface, constrained AI adapter, testing, debugging and documentation. Browser testing identified a GET request body bug during prediction refresh. Contract tests exposed a connection lifecycle issue and an incorrect expectation about strike rotation. These were corrected and retested. Production model calls require operator credentials.
 
 Runtime AI uses an OpenAI-compatible chat completions API. Only outcome context, question text, chat text or generated cricket facts are sent as needed. Never enter secrets or private information into chat or questions. The browser's speech service may process microphone audio. With no credentials, the app uses local commentary, question patterns, a word filter and deterministic highlights. This fallback does not demonstrate live LLM operation.
 
-21 December 2026 · Codex assisted with socket shutdown regression coverage and NVIDIA compatibility; live NVIDIA credentials and quota still need operator verification.
+21 December 2026 · Codex assisted with socket shutdown regression coverage and NVIDIA compatibility; the provider was tested subsequently.
 
-### Latest independent checks (21 December 2026)
+### Local checks (21 December 2026)
 
-After Antigravity-assisted frontend and backend improvements and the Codex fixes above, the local suite passed 26/26 unit and integration tests. Browser smoke testing passed signup, prediction, chat, Ask, scorecard and offline reload. The native WebSocket load test passed 150/150 deliveries to 50 local fans with maximum 8.0 ms and p95 7.9 ms, followed by ordered replay of two missed deliveries and the next live ball. These are loopback measurements, and provider tests use mocked HTTP responses. Public deployment, actual provider responses and microphone permission still require verification.
+After Antigravity-assisted frontend and backend improvements and the Codex fixes above, the local suite passed 26/26 unit and integration tests. Browser smoke testing passed signup, prediction, chat, Ask, scorecard and offline reload. The native WebSocket load test passed 150/150 deliveries to 50 local fans with maximum 8.0 ms and p95 7.9 ms, followed by ordered replay of two missed deliveries and the next live ball. These are loopback measurements, and provider tests use mocked HTTP responses.
 
 If the provider returns HTTP 410, stop the application and run `python probe_ai.py` from the virtual environment (with python-dotenv installed). This sends only a small test prompt to the configured provider, checks alternative NVIDIA models when applicable and prints the first one that returns the expected short label. Update AI_MODEL locally and restart. The adapter pauses for five minutes after HTTP 401, 403 or 410 to avoid repeated requests; restarting after correcting configuration clears the pause. Provider credentials stay in .env.
 
@@ -104,7 +122,7 @@ Install the updated requirements. Run `python setup_push.py` and supply a real c
 
 Tests cover VAPID encryption with a mocked service, endpoint validation, opt-in, opt-out, wicket dispatch and expired subscription cleanup. Actual external browser push must be verified separately. This is best-effort delivery: stale notifications are skipped, queues are bounded, and unsupported browsers do not show the feature.
 
-Developer's local live moderation run passed model-origin approval, model-origin rejection (422), 429 rate limiting, WebSocket reception and blocked-content absence. Codex assisted with the push implementation and automated tests; browser push delivery remains to be verified.
+Developer's local live moderation run passed model-origin approval, model-origin rejection (422), 429 rate limiting, WebSocket reception and blocked-content absence. Codex assisted with the push implementation and automated tests; the developer later verified browser delivery.
 
 ## Render Free deployment
 

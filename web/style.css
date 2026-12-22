@@ -1291,6 +1291,19 @@ dialog::backdrop {
   }
 }
 
+@media (max-width: 520px) {
+  .tab-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tab-nav button {
+    min-height: 44px;
+    padding-inline: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 400px) {
   .wrap {
     width: calc(100% - 20px);

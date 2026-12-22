@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 origin = "http://127.0.0.1:8031"
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
-    env = dict(os.environ, DB_PATH=tmp + "/test.sqlite", AI_KEY="", ADMIN_EMAIL="")
+    env = dict(os.environ, DB_PATH=tmp + "/test.sqlite", AI_KEY="", ADMIN_EMAIL="", KRIK_POSTGRES_URL="", REQUIRE_POSTGRES="0", KRIK_REDIS_URL="", PUSH_PRIVATE_KEY="")
     server = subprocess.Popen(
         [
             sys.executable,
@@ -39,9 +39,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         page.on("pageerror", lambda error: errors.append(error))
         page.goto(origin)
         page.wait_for_selector(".live", timeout=6000)
-        for width in (1280, 320, 375):
+        for width in (1280, 768, 480, 390, 320, 375):
             page.set_viewport_size({"width": width, "height": 840})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.locator(".tab-nav").evaluate("el => el.scrollWidth <= el.clientWidth"), width
         page.click("#account")
         page.click("#switch")
         page.fill("[name=name]", "Fan")
