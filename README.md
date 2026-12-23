@@ -196,12 +196,17 @@ The secondary serves only WebSockets and health checks. Keep HTTP writes on the 
 
 </details>
 
-## AI usage log
+<details>
+<summary>Development notes</summary>
+
+**AI usage log**
 
 | Date | Development assistance |
 | --- | --- |
 | 21 Dec 2026 | OpenAI Codex assisted with the simulator, API, browser client, provider adapter, push notifications, tests and documentation. Browser testing exposed a GET request body bug during prediction refresh. |
 | 22 Dec 2026 | Codex assisted with PostgreSQL, Redis, compact storage, deployment and live checks. Antigravity assisted with UI and regression tests. NVIDIA Nemotron helped review the architecture. The developer configured Render and Aiven and verified browser features. |
 | 23 Dec 2026 | Codex assisted with authentication tests, health checks, CI, extended WebSocket measurements, Ask verification and this README. |
+
+</details>
 
 Built for the India AI Open · Full Stack Developer Build track.
