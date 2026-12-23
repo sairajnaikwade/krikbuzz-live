@@ -1,5 +1,7 @@
 # Krikbuzz Live
 
+[![Krikbuzz CI](https://github.com/sairajnaikwade/krikbuzz-live/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sairajnaikwade/krikbuzz-live/actions/workflows/ci.yml)
+
 A mobile-first T10 match centre for the India AI Open Full Stack Developer Build track. Mumbai bat first and Chennai chase. The players and match are simulated. A delivery is scheduled every 2.5 seconds while the service is running. Render Free can sleep when idle.
 
 [Deployment and verification](DEPLOY.md) · [Architecture](ARCHITECTURE.md)
@@ -46,6 +48,7 @@ Open http://127.0.0.1:8000. The app creates match.sqlite on first start. For AI 
 - Guests can view the stream, scorecard and leaderboard and ask questions without an account.
 - Fan test login is self-service. Use Sign in → Create account with a unique address such as fan-12345@example.test, display name and a fresh 8–128 character password. Sign out and sign in again. No email verification or predefined shared password. Use a different address for each evaluator.
 - Admin login uses ADMIN_EMAIL and ADMIN_PASSWORD set privately on the host. Choose an unused email and a long, unique password. Public signups always create fans, even if a role is supplied. The contract test provisions an isolated admin and verifies 401, 403 and success. Never publish admin credentials.
+- Login allows ten attempts per normalized email and client IP per rolling minute. A successful login clears that pair’s counter. The broader IP limit still applies. These limits are process-local. Authentication validation errors omit submitted values and successful token responses use Cache-Control: no-store.
 
 ## Feature status
 
@@ -82,6 +85,11 @@ Connect to `/ws?matchId=demo&since=42`. Only type ball advances the cursor. Comm
 
 ## Tests
 
+GitHub Actions runs Ruff, the regression suite in both write formats, a PostgreSQL contract test, a Redis subscription check, two-hub replay and a 50-client loopback test on pushes and pull requests. The job uses disposable local services and no production secrets. Run it manually under Actions → Krikbuzz CI. Render deployment is independent of the test result.
+
+Never run the tests with production database, Redis, push or AI credentials in the environment. The PostgreSQL contract requires a fresh database.
+
+
 Run with the virtual environment's Python. On Windows replace python with .\.venv\Scripts\python.exe if the environment is inactive.
 
 ```sh
@@ -96,6 +104,8 @@ python load_test.py
 Unit and contract tests use a disposable database and mock provider responses. The browser test starts its own local server on 8031. The load test opens 50 real WebSockets, checks three common live balls per fan, then reconnects after a gap. Synchronize clocks for remote latency checks. Public deployment performance must be measured separately.
 
 ## AI usage log
+
+23 December 2026 · Codex assisted with health probes, authentication regression tests and the automated CI workflow.
 
 22 December 2026 · Codex assisted with the PostgreSQL adapter, Redis fan-out, clock diagnostics, prediction checks, compact storage and verification notes. The developer configured Render and Aiven and ran the public checks. Antigravity assisted with regression tests and the interface. NVIDIA Nemotron via a coding assistant helped review architecture and potential issues.
 

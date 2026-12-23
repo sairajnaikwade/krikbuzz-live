@@ -1,0 +1,53 @@
+name: Krikbuzz CI
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: krik_ci
+          POSTGRES_USER: runner
+          POSTGRES_PASSWORD: disposable_ci_only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U runner -d krik_ci"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt -r requirements-redis.txt ruff==0.11.12
+      - name: Check Python
+        run: python -m ruff check --select E9,F .
+      - name: SQLite regression suite (both write formats)
+        run: |
+          python -m unittest discover -v
+          KRIK_COMPACT=1 python -m unittest discover -v
+      - name: PostgreSQL contract and two-hub WebSocket tests
+        env:
+          KRIK_COMPACT: '1'
+          REQUIRE_POSTGRES: '1'
+          KRIK_POSTGRES_URL: postgresql://runner:disposable_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/krik_ci
+        run: |
+          python -m unittest -v test_app.Contract
+          export KRIK_REDIS_URL="redis://127.0.0.1:${{ job.services.redis.ports[6379] }}/0"
+          bash ci_realtime.sh
