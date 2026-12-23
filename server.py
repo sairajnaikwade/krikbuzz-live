@@ -16,10 +16,14 @@ from fastapi import (
     Depends,
     HTTPException,
     Request,
+    Response,
     WebSocket,
     WebSocketDisconnect,
     Query,
 )
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field, ConfigDict
@@ -299,6 +303,18 @@ app = FastAPI(lifespan=lifespan)
 bearer = HTTPBearer(auto_error=False)
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # Default validation details can include the submitted password or whole body.
+    if request.url.path.startswith("/api/auth/"):
+        return JSONResponse(
+            {"detail": "Check email, name and password length (8–128 characters)."},
+            status_code=422,
+            headers={"Cache-Control": "no-store"},
+        )
+    return await request_validation_exception_handler(request, exc)
+
+
 class Login(BaseModel):
     email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: str = Field(min_length=8, max_length=128)
@@ -391,7 +407,8 @@ password_slots = asyncio.Semaphore(3)
 
 
 @app.post("/api/auth/signup")
-async def signup(body: Signup, request: Request):
+async def signup(body: Signup, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
     limit(("auth", request.client.host), 100, 60)
     email, salt = body.email.lower(), secrets.token_hex(16)
     async with password_slots:
@@ -408,9 +425,13 @@ async def signup(body: Signup, request: Request):
 
 
 @app.post("/api/auth/login")
-async def login(body: Login, request: Request):
+async def login(body: Login, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
     limit(("auth", request.client.host), 100, 60)
     email = body.email.lower()
+    # Reserve an attempt before scrypt so parallel requests share the limit.
+    attempt_key = ("login", request.client.host, email)
+    limit(attempt_key, 10, 60)
     row = one("SELECT * FROM users WHERE email=?", email)
     async with password_slots:
         pw = await asyncio.to_thread(
@@ -418,6 +439,8 @@ async def login(body: Login, request: Request):
         )
     if not row or not secrets.compare_digest(pw, row["pw"]):
         raise HTTPException(401, "Invalid email or password.")
+    limits.pop(attempt_key, None)
+    limit_windows.pop(attempt_key, None)
     return session(email)
 
 
@@ -432,7 +455,6 @@ async def logout(auth=Depends(bearer), u=Depends(user)):
 
 @app.get("/api/time")
 async def clock():
-    from fastapi.responses import JSONResponse
     return JSONResponse({"ms": time.time_ns() / 1e6}, headers={"Cache-Control": "no-store"})
 
 
