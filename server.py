@@ -436,6 +436,7 @@ async def clock():
     return JSONResponse({"ms": time.time_ns() / 1e6}, headers={"Cache-Control": "no-store"})
 
 
+@app.head("/api/health", include_in_schema=False)
 @app.get("/api/health")
 async def health():
     last = one("SELECT event FROM balls ORDER BY seq DESC LIMIT 1")

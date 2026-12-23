@@ -69,6 +69,11 @@ class Contract(unittest.TestCase):
                     server.app
                 ) as client:
                     base = "/api/matches/demo"
+                    probe = client.head("/api/health")
+                    self.assertEqual(probe.status_code, 200)
+                    self.assertEqual(probe.content, b"")
+                    with patch.object(server, "one", return_value=None):
+                        self.assertEqual(client.head("/api/health").status_code, 503)
                     self.assertEqual(client.get("/api/health").json(), {"status": "ok"})
                     self.assertEqual(
                         client.get("/api/matches").json()["matches"][0]["id"], "demo"
