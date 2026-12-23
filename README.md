@@ -1,168 +1,207 @@
-# Krikbuzz Live
+<p align="center">
+  <img src="web/icon.svg" width="64" height="64" alt="">
+</p>
 
-[![Krikbuzz CI](https://github.com/sairajnaikwade/krikbuzz-live/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sairajnaikwade/krikbuzz-live/actions/workflows/ci.yml)
+<h1 align="center">Krikbuzz Live</h1>
 
-A mobile-first T10 match centre for the India AI Open Full Stack Developer Build track. Mumbai bat first and Chennai chase. The players and match are simulated. A delivery is scheduled every 2.5 seconds while the service is running. Render Free can sleep when idle.
+<p align="center">
+  A mobile-first cricket match centre with ball-by-ball replay, over predictions and AI commentary.
+</p>
 
-[Deployment and verification](DEPLOY.md) · [Architecture](ARCHITECTURE.md)
+<p align="center">
+  <a href="https://krikbuzz-live-qgou.onrender.com/"><strong>Watch the live match</strong></a> ·
+  <a href="https://krikbuzz-live-qgou.onrender.com/docs">API explorer</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="DEPLOY.md">Deployment</a>
+</p>
 
-## [Open the live match](https://krikbuzz-live-qgou.onrender.com)
+<p align="center">
+  <a href="https://github.com/sairajnaikwade/krikbuzz-live/actions/workflows/ci.yml"><img src="https://github.com/sairajnaikwade/krikbuzz-live/actions/workflows/ci.yml/badge.svg?branch=main" alt="Krikbuzz CI"></a>
+</p>
 
-Start as a guest. Sign up to predict the next over or join chat. Render Free may pause the simulator while idle. The public deployment uses a single worker and external PostgreSQL. Redis fan-out has been tested locally with two processes.
+Mumbai bat first. Chennai chase. When the chase ends, a new T10 match starts with the next sequence number. The `demo` simulator schedules a delivery every 2.5 seconds while the server is running. All players and results are simulated.
 
-### Verification on 22 December 2026
+**Try it as a guest.** Open the [match centre](https://krikbuzz-live-qgou.onrender.com/), ask “Who is the top scorer?” and compare the answer with the scorecard. Switch to the live feed, disconnect briefly and reconnect to watch missed deliveries arrive in order.
 
-| Check | Observed result |
+> The public demo runs on Render Free with Aiven PostgreSQL. The service can sleep when idle, which pauses the simulator and may delay the first request.
+
+## What fans can do
+
+| Feature | Behaviour |
 | --- | --- |
-| Public WebSockets | 50 clients × 3 live balls, 150 received. Maximum 330.3 ms, p95 299.3 ms in one warm run. Two missed deliveries replayed in order before the next live ball. |
-| Predictions | Duplicate and late entries returned 409. A 10-run over yielded 10 points, matching history and both HTTP and socket standings. |
-| AI and chat | Live commentary and model-assisted top-scorer answer. Friendly chat delivered, model-blocked message returned 422, rate limit returned 429. |
-| Browser checks | Developer reported successful wicket notifications, offline scorecard reload and voice input on the public site. Browser permissions and speech support vary. |
-| Storage | Developer confirmed mixed legacy and compact records in Aiven. Local tests passed 34/34 with each write mode. |
+| Follow the match | Track runs, wickets, legal overs, run rate and chase requirements. Filter the feed by wickets or boundaries and inspect batting, bowling and over-by-over charts. |
+| Predict the next over | Pick `0-5`, `6-10` or `11+` once before the first delivery, including a wide or no-ball. An exact pick earns 10 points, an adjacent pick earns 3 and a miss earns 0. The top 100 update live. |
+| Join the chat | Signed-in fans get five attempts per rolling ten seconds. Blocked messages stay out of chat history. |
+| Ask the match | Ask about the current innings by text or voice. Each answer includes the delivery sequence used to calculate it. |
+| Catch up | Read three highlights at innings end, enable wicket alerts or reopen the saved scorecard offline after an online visit. |
 
-These results are samples. They do not establish continuous uptime or sustained peak capacity.
+## Quick start
 
-## Run locally
+Use **Python 3.12**. The default setup creates `match.sqlite` on first launch. It runs without API keys, Redis or a frontend build step.
 
-Use Python 3.12 and one Uvicorn worker. From Windows PowerShell in the repository root run
+```sh
+git clone https://github.com/sairajnaikwade/krikbuzz-live.git
+cd krikbuzz-live
+```
+
+**Windows PowerShell**
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn server:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn server:app --workers 1
 ```
 
-On Linux or macOS run
+**macOS or Linux**
 
 ```sh
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m uvicorn server:app
+python -m uvicorn server:app --workers 1
 ```
 
-Open http://127.0.0.1:8000. The app creates match.sqlite on first start. For AI and admin access, set environment variables before starting. [.env.example](.env.example) lists them. The app reads the environment directly and does not auto-load .env. A local option is to install python-dotenv, copy .env.example to .env, fill it privately and append `--env-file .env` to the Uvicorn command.
+Open the [local match](http://127.0.0.1:8000/) or [interactive API docs](http://127.0.0.1:8000/docs). Keep one worker because each application process starts its own simulator.
 
-## Test logins
+### Test logins
 
-- Guests can view the stream, scorecard and leaderboard and ask questions without an account.
-- Fan test login is self-service. Use Sign in → Create account with a unique address such as fan-12345@example.test, display name and a fresh 8–128 character password. Sign out and sign in again. No email verification or predefined shared password. Use a different address for each evaluator.
-- Admin login uses ADMIN_EMAIL and ADMIN_PASSWORD set privately on the host. Choose an unused email and a long, unique password. Public signups always create fans, even if a role is supplied. The contract test provisions an isolated admin and verifies 401, 403 and success. Never publish admin credentials.
-- Login allows ten attempts per normalized email and client IP per rolling minute. A successful login clears that pair’s counter. The broader IP limit still applies. These limits are process-local. Authentication validation errors omit submitted values and successful token responses use Cache-Control: no-store.
-
-## Feature status
-
-| Area | Implementation |
+| Role | How to try it |
 | --- | --- |
-| M1 | Salted scrypt passwords, opaque bearer sessions with seven-day expiry, logout and server-side roles |
-| M2 | Append-only sequence, legal ball count, extras, strike, wickets, chase and scorecard |
-| M3 | Ordered WebSocket replay, bounded client queues, reconnect backoff and HTTP history |
-| M4 | One upcoming over, server lock, 10/3/0 points and live cumulative top 100 |
-| M5 | Match chat, five attempts per rolling ten seconds per user, abuse rules plus optional model |
-| M6 | Model-generated commentary templates, constrained question classification, database facts and refusals. Requires working provider for AI credit |
-| M7 | Responsive views, semantic controls, keyboard focus, connection states and status regions |
-| G2 | Three highlights after each innings. Model selects a third fact when available |
-| Bonus | Service worker and saved scorecard after an online visit. Voice input where browser speech recognition and microphone access work. Opt-in wicket Web Push when configured and the browser has permission |
-| Optional G1 | Two socket hubs via Redis Pub/Sub (local setup below) |
-| Outside this build | Multiple simultaneous matches |
+| Guest | Open the match directly. Scores, history, standings and Ask are public. |
+| Fan | Choose **Sign in → Create account**. Use a display name, a unique email such as `fan-48291@example.test` and a fresh password of 8–128 characters. Sign out and back in to test login. |
+| Admin | Set `ADMIN_EMAIL` to an unused address and `ADMIN_PASSWORD` to a strong private password before startup. Sign in with those credentials to test manual delivery. |
 
-## Contract
+Public signup always creates a fan. The server checks roles, hashes passwords with scrypt and issues opaque bearer tokens that expire after seven days. Logout revokes the current session.
 
-Only demo exists. GET /api/health returns `{"status":"ok"}` while the simulator is healthy. POST /api/auth/signup takes email, password and name. POST /api/auth/login takes email and password. Both return token and user. Use `Authorization: Bearer <token>` for protected calls. GET /api/matches returns a matches array inside an object. Use its first item's nextPrediction to obtain the current one-based innings and over.
+### Configuration
 
-| Under /api/matches/demo | Method | Details |
+Copy [.env.example](.env.example) to `.env` for optional features. Keep it private. Append `--env-file .env` to the startup command to load it explicitly.
+
+| Variables | Purpose |
+| --- | --- |
+| `DB_PATH`, `KRIK_POSTGRES_URL` | Use local SQLite or supply a PostgreSQL connection URI. Set `REQUIRE_POSTGRES=1` on Render to prevent accidental SQLite fallback. |
+| `KRIK_COMPACT=1` | Write compact delivery records. The reader supports both storage formats. |
+| `AI_URL`, `AI_MODEL`, `AI_KEY`, `AI_MAX_RPM` | Configure an OpenAI-compatible chat completions endpoint and request budget. The example uses NVIDIA Nemotron. |
+| `PUSH_PRIVATE_KEY`, `PUSH_SUBJECT` | Run `python setup_push.py` to configure VAPID locally. Preserve the same key across deployments. |
+| `KRIK_REDIS_URL` | Enable Redis Pub/Sub for the optional second WebSocket hub. |
+
+Wicket alerts require HTTPS or localhost and notification permission. Voice input depends on browser speech recognition and microphone access. The browser's speech service may process audio.
+
+## How a delivery reaches the browser
+
+1. [cricket.py](cricket.py) advances the innings. Every delivery gets a sequence number, but only legal deliveries advance the over.
+2. [server.py](server.py) persists the delivery, settles eligible predictions and queues events for connected fans. [storage.py](storage.py) handles SQLite and PostgreSQL.
+3. [web/app.js](web/app.js) renders the score immediately. Commentary runs in the background and updates the existing delivery by `seq`.
+
+**Reconnect example.** A fan disconnects after sequence 42. When they reconnect, the server is at 45. The hub registers a queue and captures the replay boundary before yielding. It sends 43, 44 and 45 from recent events or storage, then drains queued live deliveries starting at 46. Each socket has a 512-message queue. A slow consumer that fills it reconnects from its last processed sequence.
+
+### How AI uses match data
+
+[ai.py](ai.py) separates wording and intent from score calculations.
+
+- **Commentary** uses validated, reusable phrases. Names, outcomes and numbers come from the delivery.
+- **Ask** lets the model select a supported intent. Python calculates the answer from stored deliveries at the returned `seq`. Unknown intents receive a refusal. For a top-score tie, the answer includes every tied batter.
+- **Moderation** applies local rules and, when configured, requires model approval. If the configured moderator is unavailable, chat returns `503`.
+- **Innings wrap** shows the score and top scorer, then lets the model choose a third recorded statistic.
+
+Without credentials the app uses local phrases, question patterns, a word filter and deterministic highlights. Configured providers may receive question text, chat messages or cricket facts. Avoid sending private information. If a configured model returns `410`, run `python probe_ai.py` to test provider availability before changing `AI_MODEL`.
+
+## API reference
+
+The only match ID is `demo`. Send JSON request bodies and use `Authorization: Bearer <token>` for protected routes.
+
+| Method | Path | Request or result |
 | --- | --- | --- |
-| /balls?since=42 | GET | Object with balls strictly after 42, ascending |
-| /snapshot | GET | Current innings, recent chat, summary, leaderboard and configuration flag |
-| /predictions | POST | Signed in. Example `{"innings":1,"over":2,"bucket":"6-10"}`. Buckets 0-5, 6-10, 11+. Locked or duplicate returns 409 |
-| /predictions | GET | Signed-in user's last five picks |
-| /leaderboard | GET | Public standings under leaderboard |
-| /chat | POST | Signed in. Body with text. Blocked 422, limited 429, moderation outage 503 |
-| /ask | POST | Body with question. Returns answer and source seq |
-| /simulate | POST | Admin only. Add a delivery immediately |
+| GET | `/api/health` | `{"status":"ok"}` when healthy. Returns `503` if the latest delivery is missing or over 12 seconds old. |
+| POST | `/api/auth/signup` | Send `email`, `password`, `name`. Returns `token` and `user`. |
+| POST | `/api/auth/login` | Send `email` and `password`. Returns `token` and `user`. |
+| POST | `/api/auth/logout` | Revoke the supplied bearer token. |
+| GET | `/api/matches` | Read `matches[0].nextPrediction` for the upcoming innings and over. |
 
-Connect to `/ws?matchId=demo&since=42`. Only type ball advances the cursor. Commentary edits refer to the same seq. Other messages include chat, leaderboard and summary. For a fresh screen start at the snapshot's last sequence. A zero cursor requests the entire history, which grows continuously.
+The following paths are relative to `/api/matches/demo`.
 
-## Tests
+| Method | Path | Request or result |
+| --- | --- | --- |
+| GET | `/snapshot` | Current innings, recent chat, leaderboard, highlights and AI configuration flag |
+| GET | `/balls?since=42` | All deliveries after sequence 42 in ascending order, under `balls` |
+| POST | `/predictions` | Signed in. Example body `{"innings":1,"over":2,"bucket":"6-10"}`. Duplicate or locked picks return `409`. |
+| GET | `/predictions` | Signed-in user's five most recent picks |
+| GET | `/leaderboard` | Public standings under `leaderboard` |
+| POST | `/chat` | Signed in. Send `{"text":"Great over!"}`. Blocked messages return `422` and rate limits return `429`. |
+| POST | `/ask` | Send `{"question":"Who is the top scorer?"}`. Returns `answer`, `seq` and `source`. |
+| POST | `/simulate` | Admin only. Generate one delivery immediately. |
 
-GitHub Actions runs Ruff, the regression suite in both write formats, a PostgreSQL contract test, a Redis subscription check, two-hub replay and a 50-client loopback test on pushes and pull requests. The job uses disposable local services and no production secrets. Run it manually under Actions → Krikbuzz CI. Render deployment is independent of the test result.
+**WebSocket** · Connect to `/ws?matchId=demo&since=42`. On first load use the last ball's `seq` from the snapshot. Only `type: "ball"` advances the cursor. A zero cursor requests the entire history.
 
-Never run the tests with production database, Redis, push or AI credentials in the environment. The PostgreSQL contract requires a fresh database.
+## Verification
 
+### Public deployment · 23 December 2026
 
-Run with the virtual environment's Python. On Windows replace python with .\.venv\Scripts\python.exe if the environment is inactive.
+One warm run from a single client machine measured 30 consecutive deliveries across 50 WebSockets.
+
+| Measurement | Observed result |
+| --- | --- |
+| Received | **1,500 / 1,500** across sequences 4542–4571 |
+| Raw latency | p50 247.5 ms · p95 336.7 ms · p99 376.6 ms · max 377.5 ms |
+| Estimated maximum after clock calibration | 263.4–457.0 ms |
+| Longest interval between deliveries | 2,505 ms |
+| Reconnect from 4571 | 4572–4579 received in order |
+| Ask | 4 recorded-stat answers and 4 refusals passed with model classification |
+
+These measurements exclude cold starts. They describe one run and do not establish sustained capacity or uptime. Earlier live checks also verified prediction locking and settlement, chat delivery, moderation and rate limits.
+
+### Run the tests
+
+Use the virtual environment's Python. Keep production credentials out of the test environment. The browser test starts its own local server on port 8031.
 
 ```sh
-python -m unittest -v
+python -m unittest discover -v
 python -m pip install playwright
 python -m playwright install chromium
 python ui_test.py
-# With the server running on port 8000
-python load_test.py
 ```
 
-Unit and contract tests use a disposable database and mock provider responses. The browser test starts its own local server on 8031. The load test opens 50 real WebSockets, checks three common live balls per fan, then reconnects after a gap. Synchronize clocks for remote latency checks. Public deployment performance must be measured separately.
+[GitHub Actions](.github/workflows/ci.yml) runs Ruff, both SQLite write formats, a PostgreSQL contract test, Redis fan-out across two hubs and a 50-client loopback test. It uses disposable services. Render deploys independently.
 
-### Extended deployment checks
+<details>
+<summary><strong>Repeat the live checks</strong></summary>
 
-Run these on a deployment you control with Python 3.12 and synchronized clocks. They need no local secrets. The second command makes eight Ask requests that can consume the deployment's inference quota.
+Run against a deployment you control with synchronized clocks. Substitute your own origin as needed. The grounding check sends eight questions and may consume inference quota.
 
 ```sh
 python verify_extended.py https://krikbuzz-live-qgou.onrender.com
 python verify_grounding.py https://krikbuzz-live-qgou.onrender.com
+python verify_live.py https://krikbuzz-live-qgou.onrender.com
 ```
 
-On 23 December 2026, one warm Render run from a single client machine recorded all 1,500 receipts across 50 WebSockets for sequences 4542–4571. Raw p95 was 336.7 ms and maximum was 377.5 ms. Clock calibration put the maximum between 263.4 and 457.0 ms. The longest gap between server delivery timestamps was 2,505 ms. Reconnecting from 4571 returned 4572–4579 in order. These measurements exclude initial startup and do not establish continuous uptime.
+For a shorter local run, start the app on port 8000 and run `python load_test.py`. The following checks create QA accounts and leave chat or prediction records. Use a disposable instance with model access for moderation.
 
-All eight Ask responses used model classification. The script checks top scorer, sixes, score and run rate against stored data at each response sequence. It also expects refusals for attendance, a winner prediction, a fabricated score instruction and a mixed score/prediction question. All eight passed in this sample.
+```sh
+python verify_moderation.py http://127.0.0.1:8000
+python verify_predictions.py http://127.0.0.1:8000
+```
+
+</details>
+
+<details>
+<summary><strong>Run two WebSocket hubs with Redis</strong></summary>
+
+The public Blueprint runs one worker. To reproduce the two-hub setup locally, install `python -m pip install -r requirements-redis.txt` alongside the standard dependencies. Start a dedicated Redis instance and set `KRIK_REDIS_URL=redis://127.0.0.1:6379/0` in both server environments. Use the same database and working directory.
+
+1. Start the sole simulator and HTTP API with `python -m uvicorn server:app --port 8000 --workers 1`.
+2. After the first delivery, run `python -m uvicorn hub:app --port 8001 --workers 1` in another terminal.
+3. Run `python verify_hubs.py http://127.0.0.1:8000 http://127.0.0.1:8001` to compare replay and four new deliveries.
+
+The secondary serves only WebSockets and health checks. Keep HTTP writes on the primary. See [Architecture](ARCHITECTURE.md) for the data model and trade-offs.
+
+</details>
 
 ## AI usage log
 
-23 December 2026 · Codex assisted with health probes, authentication regression tests, the automated CI workflow, extended live delivery measurements and AI grounding tests.
+| Date | Development assistance |
+| --- | --- |
+| 21 Dec 2026 | OpenAI Codex assisted with the simulator, API, browser client, provider adapter, push notifications, tests and documentation. Browser testing exposed a GET request body bug during prediction refresh. |
+| 22 Dec 2026 | Codex assisted with PostgreSQL, Redis, compact storage, deployment and live checks. Antigravity assisted with UI and regression tests. NVIDIA Nemotron helped review the architecture. The developer configured Render and Aiven and verified browser features. |
+| 23 Dec 2026 | Codex assisted with authentication tests, health checks, CI, extended WebSocket measurements, Ask verification and this README. |
 
-22 December 2026 · Codex assisted with the PostgreSQL adapter, Redis fan-out, clock diagnostics, prediction checks, compact storage and verification notes. The developer configured Render and Aiven and ran the public checks. Antigravity assisted with regression tests and the interface. NVIDIA Nemotron via a coding assistant helped review architecture and potential issues.
-
-21 December 2026 · OpenAI Codex assisted with implementation of the simulator, API, interface, constrained AI adapter, testing, debugging and documentation. Browser testing identified a GET request body bug during prediction refresh. Contract tests exposed a connection lifecycle issue and an incorrect expectation about strike rotation. These were corrected and retested. Production model calls require operator credentials.
-
-Runtime AI uses an OpenAI-compatible chat completions API. Only outcome context, question text, chat text or generated cricket facts are sent as needed. Never enter secrets or private information into chat or questions. The browser's speech service may process microphone audio. With no credentials, the app uses local commentary, question patterns, a word filter and deterministic highlights. This fallback does not demonstrate live LLM operation.
-
-21 December 2026 · Codex assisted with socket shutdown regression coverage and NVIDIA compatibility; the provider was tested subsequently.
-
-### Local checks (21 December 2026)
-
-After Antigravity-assisted frontend and backend improvements and the Codex fixes above, the local suite passed 26/26 unit and integration tests. Browser smoke testing passed signup, prediction, chat, Ask, scorecard and offline reload. The native WebSocket load test passed 150/150 deliveries to 50 local fans with maximum 8.0 ms and p95 7.9 ms, followed by ordered replay of two missed deliveries and the next live ball. These are loopback measurements, and provider tests use mocked HTTP responses.
-
-If the provider returns HTTP 410, stop the application and run `python probe_ai.py` from the virtual environment (with python-dotenv installed). This sends only a small test prompt to the configured provider, checks alternative NVIDIA models when applicable and prints the first one that returns the expected short label. Update AI_MODEL locally and restart. The adapter pauses for five minutes after HTTP 401, 403 or 410 to avoid repeated requests; restarting after correcting configuration clears the pause. Provider credentials stay in .env.
-
-### Live AI verification (21 December 2026)
-
-The developer's Windows local run verified the NVIDIA model `nvidia/nemotron-3.5-super-vl-120b-a12b`. `verify_live.py` reported a newly generated commentary line and returned the top-scorer answer with `source: model` and sequence 1641. The Nano model had returned HTTP 410. Actual live moderation can be checked separately using `python verify_moderation.py http://127.0.0.1:8000`. It creates a QA fan and sends one harmless chat message; the account and message remain in the database after logout. Run only on a deployment you control. The script verifies model-origin approvals and rejections, WebSocket chat reception, HTTP 429 rate limiting, and absence of blocked content from stored chat.
-
-
-### Wicket notifications (bonus)
-
-Install the updated requirements. Run `python setup_push.py` and supply a real contact email; the script generates a VAPID private key in the ignored `.env` without displaying it. Start with `python -m uvicorn server:app --env-file .env`. The Wicket alerts panel is shown on supported secure origins (HTTPS or localhost). Enable alerts, approve the browser prompt, leave the simulator running, and close the page tab. Keep the browser running for the test. A real wicket triggers encrypted Web Push via a bounded background queue. The server logs push-service acceptance; the browser/OS controls delivery and display. Opt out via the same panel. Persist the same PUSH_PRIVATE_KEY and PUSH_SUBJECT in hosting secrets; rotating the key requires fresh device subscriptions. No service credentials are committed.
-
-Tests cover VAPID encryption with a mocked service, endpoint validation, opt-in, opt-out, wicket dispatch and expired subscription cleanup. Actual external browser push must be verified separately. This is best-effort delivery: stale notifications are skipped, queues are bounded, and unsupported browsers do not show the feature.
-
-Developer's local live moderation run passed model-origin approval, model-origin rejection (422), 429 rate limiting, WebSocket reception and blocked-content absence. Codex assisted with the push implementation and automated tests; the developer later verified browser delivery.
-
-## Render Free deployment
-
-See [DEPLOY.md](DEPLOY.md) for external PostgreSQL setup and cold-start limitations. Local development uses SQLite by default. Codex assisted with the PostgreSQL adapter and free Blueprint.
-
-## Optional two-hub demo (G1)
-
-Use two separate processes, a dedicated Redis broker and a shared database. Start on a disposable local database, never a production database for tests. Install dependencies in the active virtual environment:
-
-```sh
-python -m pip install -r requirements.txt -r requirements-redis.txt
-```
-
-In both PowerShell terminals set `$env:KRIK_REDIS_URL="redis://127.0.0.1:6379/0"` for a running local Redis. Use the same working directory and DB_PATH for local SQLite or the same KRIK_POSTGRES_URL for PostgreSQL. For hosted Redis use a private, authenticated TLS connection (rediss://). Use a dedicated broker because Pub/Sub channels span Redis database numbers.
-
-1. Start the only producer with `python -m uvicorn server:app --port 8000 --workers 1`.
-2. After the first delivery, start the secondary with `python -m uvicorn hub:app --port 8001 --workers 1`. This instance serves only /ws and /api/health.
-3. In another terminal run `python verify_hubs.py http://127.0.0.1:8000 http://127.0.0.1:8001`. It compares replay and four new deliveries on both sockets. Run load_test.py separately for latency.
-
-The default Render Blueprint still runs one process. To enable two hubs, install the optional dependencies on both, configure both URLs privately, and route only WebSocket traffic to both hubs. Keep HTTP writes on the primary. No extra cloud resources are provisioned by this change.
+Built for the India AI Open · Full Stack Developer Build track.
