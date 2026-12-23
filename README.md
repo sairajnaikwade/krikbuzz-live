@@ -103,9 +103,22 @@ python load_test.py
 
 Unit and contract tests use a disposable database and mock provider responses. The browser test starts its own local server on 8031. The load test opens 50 real WebSockets, checks three common live balls per fan, then reconnects after a gap. Synchronize clocks for remote latency checks. Public deployment performance must be measured separately.
 
+### Extended deployment checks
+
+Run these on a deployment you control with Python 3.12 and synchronized clocks. They need no local secrets. The second command makes eight Ask requests that can consume the deployment's inference quota.
+
+```sh
+python verify_extended.py https://krikbuzz-live-qgou.onrender.com
+python verify_grounding.py https://krikbuzz-live-qgou.onrender.com
+```
+
+On 23 December 2026, one warm Render run from a single client machine recorded all 1,500 receipts across 50 WebSockets for sequences 4542–4571. Raw p95 was 336.7 ms and maximum was 377.5 ms. Clock calibration put the maximum between 263.4 and 457.0 ms. The longest gap between server delivery timestamps was 2,505 ms. Reconnecting from 4571 returned 4572–4579 in order. These measurements exclude initial startup and do not establish continuous uptime.
+
+All eight Ask responses used model classification. The script checks top scorer, sixes, score and run rate against stored data at each response sequence. It also expects refusals for attendance, a winner prediction, a fabricated score instruction and a mixed score/prediction question. All eight passed in this sample.
+
 ## AI usage log
 
-23 December 2026 · Codex assisted with health probes, authentication regression tests and the automated CI workflow.
+23 December 2026 · Codex assisted with health probes, authentication regression tests, the automated CI workflow, extended live delivery measurements and AI grounding tests.
 
 22 December 2026 · Codex assisted with the PostgreSQL adapter, Redis fan-out, clock diagnostics, prediction checks, compact storage and verification notes. The developer configured Render and Aiven and ran the public checks. Antigravity assisted with regression tests and the interface. NVIDIA Nemotron via a coding assistant helped review architecture and potential issues.
 
