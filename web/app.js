@@ -54,9 +54,14 @@ async function api(path, body, auth = false) {
 function chip(code) {
   const el = node("i", code === "blank" ? "" : code, "chip");
   el.dataset.code = code;
+  if (code === "blank") {
+    el.setAttribute("aria-hidden", "true");
+    return el;
+  }
+  el.setAttribute("role", "img");
   el.setAttribute(
     "aria-label",
-    { W: "Wicket", Nb: "No ball", Wd: "Wide", blank: "Pending" }[code] ||
+    { W: "Wicket", Nb: "No ball", Wd: "Wide", "1": "1 run" }[code] ||
       code + " runs",
   );
   return el;
@@ -576,10 +581,12 @@ for (const button of $("choices").children) {
 
 // Feed filters
 for (const btn of document.querySelectorAll(".filter-btn")) {
+  btn.setAttribute("aria-pressed", String(btn.dataset.filter === feedFilter));
   btn.onclick = () => {
     feedFilter = btn.dataset.filter;
     for (const b of document.querySelectorAll(".filter-btn")) {
       b.classList.toggle("active", b === btn);
+      b.setAttribute("aria-pressed", String(b === btn));
     }
     renderFeed();
   };
@@ -667,6 +674,7 @@ if (Speech) {
 // Tabs & Bottom Navigation
 const tabs = document.querySelectorAll("nav.tab-nav button");
 function selectTab(targetId) {
+  markJump(targetId);
   tabs.forEach((tab) => {
     const active = tab.dataset.tab === targetId;
     tab.setAttribute("aria-pressed", String(active));
@@ -679,16 +687,28 @@ tabs.forEach((btn) => {
 });
 
 const bottomBtns = document.querySelectorAll(".bottom-nav button");
+function markJump(target) {
+  for (const button of bottomBtns) {
+    const current = button.dataset.jump === target;
+    button.classList.toggle("active", current);
+    if (current) button.setAttribute("aria-current", "location");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+markJump("feedSection");
 bottomBtns.forEach((btn) => {
   btn.onclick = () => {
-    bottomBtns.forEach((b) => b.classList.toggle("active", b === btn));
     const target = btn.dataset.jump;
-    if (target === "feedSection" || target === "card" || target === "analytics") {
-      selectTab(target);
-      $("matchTabsPanel").scrollIntoView({ behavior: "smooth", block: "start" });
-    } else {
-      $(target).scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    const tab = Array.from(tabs).find((item) => item.dataset.tab === target);
+    if (tab) selectTab(target);
+    else markJump(target);
+
+    const panel = tab ? $("matchTabsPanel") : $(target);
+    const destination = tab || panel.querySelector("h2");
+    destination.focus({ preventScroll: true });
+    const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    panel.scrollIntoView({ behavior: reduceMotion ? "instant" : "smooth", block: "start" });
   };
 });
 

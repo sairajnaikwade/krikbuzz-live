@@ -1,4 +1,4 @@
-const cacheName = "krikbuzz-v6";
+const cacheName = "krikbuzz-v7";
 const shell = [
   "/",
   "/app.js",

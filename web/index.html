@@ -156,7 +156,7 @@
           <section class="panel predict" id="predictSection">
             <div class="row panel-head">
               <div>
-                <h2>Predict the next over</h2>
+                <h2 tabindex="-1">Predict the next over</h2>
                 <p class="sub">
                   Pick total runs before the first ball. Exact +10 pts · Adjacent +3 pts · Miss 0 pts
                 </p>
@@ -206,7 +206,7 @@
                 </div>
                 <span id="feedCount" class="sub num"></span>
               </div>
-              <div id="feed"></div>
+              <div id="feed" role="region" aria-label="Ball-by-ball commentary" tabindex="0"></div>
             </div>
 
             <div id="card" hidden></div>
@@ -274,10 +274,10 @@
 
           <section class="panel chat-panel" id="chatSection">
             <div class="row panel-head">
-              <h2>Fan chat</h2>
+              <h2 tabindex="-1">Fan chat</h2>
               <span id="chatCount" class="sub num">0/280</span>
             </div>
-            <div id="messages" role="log" aria-live="polite"></div>
+            <div id="messages" tabindex="0" aria-label="Fan chat messages" role="log" aria-live="polite"></div>
             <form id="chat" class="input-form">
               <input
                 aria-label="Chat message"
