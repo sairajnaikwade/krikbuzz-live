@@ -207,6 +207,7 @@ The secondary serves only WebSockets and health checks. Keep HTTP writes on the 
 | 22 Dec 2026 | Codex assisted with PostgreSQL, Redis, compact storage, deployment and live checks. Antigravity assisted with UI and regression tests. NVIDIA Nemotron helped review the architecture. The developer configured Render and Aiven and verified browser features. |
 | 23 Dec 2026 | Codex assisted with authentication tests, health checks, CI, extended WebSocket measurements, Ask verification and this README. |
 | 24 Dec 2026 | Codex assisted with mobile keyboard navigation, contrast, accessible delivery labels and browser regression checks. |
+| 25 Dec 2026 | Codex assisted with release verification and the deployment troubleshooting guide. |
 
 </details>
 
